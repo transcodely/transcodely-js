@@ -86,8 +86,8 @@ importers:
   packages/cli:
     dependencies:
       '@transcodely/sdk':
-        specifier: ^0.3.8
-        version: 0.3.8
+        specifier: ^0.3.26
+        version: 0.3.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@bufbuild/protobuf':
         specifier: ^1.10.0
@@ -536,9 +536,18 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@transcodely/sdk@0.3.8':
-    resolution: {integrity: sha512-Sma3XyvKSb2nDKI5euA21fXFj5ZOsOULUnLqXN/VnL0DxfctNEP/fiyKCd8UPzZe4uMTOrKAKV68IIv5eN3yFA==}
+  '@transcodely/sdk@0.3.26':
+    resolution: {integrity: sha512-pLn3i2g7a726u5MH5jUA3ETn6cp3ObZjqeelrVS4Noa1cjd9Hna9hpvkdF35AsIwAxnvxR+D/JOtDs/9z0Vt2g==}
     engines: {node: '>=20'}
+    hasBin: true
+    peerDependencies:
+      react: '>=18'
+      react-dom: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -2060,9 +2069,12 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.60.2':
     optional: true
 
-  '@transcodely/sdk@0.3.8':
+  '@transcodely/sdk@0.3.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
+    optionalDependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   '@types/chai@5.2.3':
     dependencies:
