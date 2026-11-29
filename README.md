@@ -953,7 +953,7 @@ await client.jobs.create({
 });
 ```
 
-For all other write methods, the SDK ships `Idempotency-Key` HTTP header automatically, and reuses it on every retry. A retry whose first attempt did land is answered with a `ConflictError` (an `already_exists` replay) rather than running twice; re-fetch the resource. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`, `imports.exportMapping`) carry no key. `playbackSigningKeys.create` and `rotate` are not retried at all unless you pass `maxRetries`, because their one-time secret cannot be returned again.
+For all other write methods, the SDK ships `Idempotency-Key` HTTP header automatically, and reuses it on every retry. A retry whose first attempt did land is answered with a `ConflictError` (an `already_exists` replay) rather than running twice; re-fetch the resource. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`, `imports.exportMapping`) carry no key, and neither does `videos.createPlaybackToken` (a retry just mints a fresh token). `playbackSigningKeys.create` and `rotate` are not retried at all unless you pass `maxRetries`, because their one-time secret cannot be returned again.
 
 ## Streaming watch
 

@@ -241,6 +241,14 @@ describe("client.videos: playback tokens and viewer progress", () => {
     expect(res.expiresAt?.toDate().toISOString()).toBe("2026-12-01T14:00:00.000Z");
   });
 
+  it("createPlaybackToken carries no Idempotency-Key, so a retried 503 yields a fresh token", async () => {
+    const { client: c, sent } = client(unavailable, ok({ token: TOKEN, player_url: "" }));
+    const res = await c.videos.createPlaybackToken({ videoId: "vid_a1b2c3d4e5f6g7" });
+    expect(res.token).toBe(TOKEN);
+    expect(sent).toHaveLength(2);
+    for (const r of sent) expect(r.headers.get("idempotency-key")).toBeNull();
+  });
+
   it("getViewerProgress returns the record with played_seconds / percent_played", async () => {
     const { client: c, sent } = client(ok({ progress: PROGRESS }));
     const p = await c.videos.getViewerProgress({ videoId: "vid_a1b2c3d4e5f6g7", viewerId: "user_8841" });

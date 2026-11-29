@@ -554,6 +554,8 @@ export class Videos {
    *
    * {@link signPlaybackToken} makes the same token locally, with no network
    * call. The token and `playerUrl` are credentials: do not log them.
+   * Sent without an Idempotency-Key: a retry after a lost response simply
+   * mints a fresh token.
    */
   createPlaybackToken(
     req: PartialMessage<CreatePlaybackTokenRequest>,
@@ -620,6 +622,11 @@ export class Videos {
    * withdraws ready progress exports that may hold the viewer. A player page
    * still open with a valid token can record the viewer again until that
    * token expires.
+   *
+   * Retried on a network error or 5xx under one Idempotency-Key. If the first
+   * attempt's response was lost, the retry is answered with a
+   * `ConflictError` (an `already_exists` replay) although the deletion
+   * happened; calling again returns `deletedCount: 0`.
    */
   deleteViewerData(
     req: PartialMessage<DeleteViewerDataRequest>,
