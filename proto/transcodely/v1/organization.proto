@@ -211,6 +211,11 @@ message CreateOrganizationRequest {
   optional string currency = 4 [
     (buf.validate.field).string.len = 3
   ];
+
+  // Where the sign-up came from. The Transcodely dashboard fills this from the
+  // first page a visitor opened; other callers leave it unset. Stored with the
+  // organization and visible to Transcodely staff only.
+  optional SignupAttribution signup_attribution = 5;
 }
 
 // Response from creating an organization.
@@ -278,4 +283,27 @@ message ListOrganizationsResponse {
 
   // Pagination metadata.
   PaginationResponse pagination = 2;
+}
+
+// ----------------------------------------------------------------------------
+// Sign-up attribution
+// ----------------------------------------------------------------------------
+
+// Marketing attribution for a new organization. Every field is optional and
+// free text; empty fields are stored as empty.
+message SignupAttribution {
+  // The `utm_source` query parameter of the first page visited.
+  string utm_source = 1 [(buf.validate.field).string.max_len = 100];
+
+  // The `utm_medium` query parameter of the first page visited.
+  string utm_medium = 2 [(buf.validate.field).string.max_len = 100];
+
+  // The `utm_campaign` query parameter of the first page visited.
+  string utm_campaign = 3 [(buf.validate.field).string.max_len = 100];
+
+  // Path of the first page visited, without the query string.
+  string landing_path = 4 [(buf.validate.field).string.max_len = 200];
+
+  // Host name of the referring site, without path or query.
+  string referrer_host = 5 [(buf.validate.field).string.max_len = 253];
 }

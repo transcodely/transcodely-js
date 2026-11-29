@@ -57,19 +57,31 @@ service BillingService {
   // Retrieve the organization's billing profile: whether a payment method is
   // on file, and the card details the payment provider exposes for display.
   //
-  // Read-only and side-effect free: it never creates provider resources. An
-  // organization that has never touched billing gets payment_method_state
-  // "none" and an empty payment_methods list.
+  // It never creates provider resources. An organization that has never
+  // touched billing gets payment_method_state "none" and an empty
+  // payment_methods list.
   rpc GetBillingProfile(GetBillingProfileRequest) returns (GetBillingProfileResponse);
 
-  // Create a short-lived session for the payment provider's hosted billing
-  // portal and return its URL. The portal is where a payment method is added
-  // or replaced and where receipts live; card details never touch the
-  // Transcodely API.
+  // Start adding or managing a payment method. Card details never touch the
+  // Transcodely API; they are entered at the payment provider.
   //
-  // First call for an organization also links it to the payment provider
-  // (customer + subscription), so the returned portal is already attached to
-  // this organization's billing account. Safe to call repeatedly.
+  // The response carries exactly one of two things, and the caller sends the
+  // customer wherever it says:
+  //
+  //   session   a short-lived session for the provider's billing portal, where
+  //             a payment method is added or replaced and where receipts live.
+  //             Returned when the organization's billing setup is complete.
+  //   checkout  a hosted checkout page that saves a payment method and
+  //             completes the organization's billing setup in one step.
+  //             Returned when that setup has not been completed yet.
+  //
+  // The first call for an organization also creates its customer record at the
+  // payment provider. Safe to call repeatedly: it never creates a second
+  // customer, and an organization whose setup is complete is never sent
+  // through checkout again.
+  //
+  // Fails with reason "billing_setup_unavailable" when billing setup cannot be
+  // completed right now; nothing is saved or charged in that case.
   rpc CreateBillingPortalSession(CreateBillingPortalSessionRequest) returns (CreateBillingPortalSessionResponse);
 
   // Retrieve the organization's monthly budget together with the spend it is
@@ -246,6 +258,11 @@ message BillingProfile {
   //   "exempt"                   the org is not required to hold a payment
   //                              method, so standing is always active
   //   "no_payment_method"        none has ever been on file
+  //   "billing_setup_incomplete" billing setup was never completed at the
+  //                              payment provider, so usage cannot be charged
+  //                              yet — even if a payment method is on file.
+  //                              Standing is free until it is completed through
+  //                              CreateBillingPortalSession
   //   "card_expired"             one is on file and its expiry has passed
   //   "card_removed"             one we had observed is gone
   //   "invoice_past_due"         an invoice failed to collect
@@ -336,6 +353,24 @@ message BillingPortalSession {
   // Empty when the configured provider exposes no such token; fall back to
   // opening `url`.
   string session_token = 4;
+}
+
+// A hosted checkout page at the payment provider that saves a payment method
+// and completes the organization's billing setup in one step.
+//
+// Nothing is charged at checkout: usage is billed monthly in arrears, exactly
+// as for an organization that added its payment method through the portal.
+message BillingCheckoutSession {
+  // Object type, always "billing_checkout_session".
+  string object = 1;
+
+  // Where to send the browser. When the customer finishes, the provider sends
+  // them back to the dashboard's billing page.
+  string url = 2;
+
+  // When the checkout page stops working. Request a new one rather than
+  // storing this.
+  google.protobuf.Timestamp expires_at = 3;
 }
 
 // An organization's monthly budget and the spend it is measured against.
@@ -688,10 +723,17 @@ message GetBillingProfileResponse {
 // the API rather than supplied by the caller.
 message CreateBillingPortalSessionRequest {}
 
-// Response carrying the portal session to redirect to.
+// Response carrying where to send the customer. Exactly one of session and
+// checkout is present.
 message CreateBillingPortalSessionResponse {
-  // The session. Redirect the browser to its url.
+  // The portal session. Present when the organization's billing setup is
+  // complete: mount the embedded payment-method form with its session_token,
+  // or redirect the browser to its url. Absent when checkout is present.
   BillingPortalSession session = 1;
+
+  // A hosted checkout. Present when the organization has not completed billing
+  // setup: redirect the browser to its url. Absent when session is present.
+  BillingCheckoutSession checkout = 2;
 }
 
 // Request to read the organization's monthly budget. The organization is taken

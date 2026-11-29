@@ -6,8 +6,11 @@ package transcodely.v1;
 
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
+import "transcodely/v1/playback.proto";
 import "transcodely/v1/subtitles.proto";
 import "transcodely/v1/video_text_track.proto";
+import "transcodely/v1/viewer_progress.proto";
+import "transcodely/v1/viewer_progress_report.proto";
 
 // VideoService manages hosted video assets with upload, playback, and usage tracking.
 service VideoService {
@@ -226,7 +229,7 @@ service VideoService {
   rpc RestyleCaptions(RestyleCaptionsRequest) returns (RestyleCaptionsResponse);
 
   // Makes another of a language's caption styles its default. The default
-  // style is the one players select for the language and the one labelled
+  // style is the one players select for the language and the one labeled
   // with the language name alone; the previous default stays available
   // under "<language> (<style>)". When the video streams as HLS, its master
   // playlist is rewritten so the language's default rendition plays the new
@@ -328,6 +331,60 @@ service VideoService {
   // when the video's captions were being changed at the same moment: nothing
   // was changed, retry in a few seconds.
   rpc DeleteTextTrack(DeleteTextTrackRequest) returns (DeleteTextTrackResponse);
+
+  // Mint a playback token that lets one viewer watch this video in the
+  // hosted player, including a private video (see PlaybackSigningKeyService
+  // for the token format and how to sign one without this call). Signed with
+  // the app's newest active playback signing key; an app without one gets a
+  // key created first (its secret is never shown — rotate it to get one).
+  // Call it from your server, never from a browser.
+  rpc CreatePlaybackToken(CreatePlaybackTokenRequest) returns (CreatePlaybackTokenResponse);
+
+  // One viewer's progress through one video in the hosted player: position,
+  // seconds actually played, share played and completion. Recorded only for
+  // player pages opened with a playback token that carries a viewer id
+  // ("sub"). not_found when nothing has been recorded yet.
+  rpc GetViewerProgress(GetViewerProgressRequest) returns (GetViewerProgressResponse);
+
+  // Progress records in the app, most recently updated first: one viewer's
+  // (viewer_id), every viewer's of one video (video_id), or every viewer's
+  // of the videos carrying a tag (tag). Exactly one of the three is
+  // required; completed and updated_after narrow the list.
+  rpc ListViewerProgress(ListViewerProgressRequest) returns (ListViewerProgressResponse);
+
+  // Delete every progress record of one viewer in the app, for an erasure
+  // request. Returns how many records were deleted (0 is not an error).
+  // Works for a suspended app too. It also withdraws every ready progress
+  // export of the app that covers one of the viewer's videos or a video
+  // that has been deleted (the export becomes expired and its file is
+  // deleted), and exports still being built are built again without the
+  // viewer. A player page still open with a valid playback token can record
+  // the viewer again until that token expires. A file you downloaded earlier is
+  // yours to delete. Webhook events already sent (video.viewer.completed
+  // carries the viewer id) stay in your endpoint's hands and in
+  // Transcodely's webhook event history until that history's retention
+  // removes them.
+  rpc DeleteViewerData(DeleteViewerDataRequest) returns (DeleteViewerDataResponse);
+
+  // ---------------------------------------------------------------------------
+  // Viewer progress reports (viewer_progress_report.proto)
+  // ---------------------------------------------------------------------------
+
+  // A progress roll-up across the videos carrying a tag (a course), or an
+  // explicit list of up to 200 videos: viewers and completions per video,
+  // the mean share played, and how many viewers completed every video.
+  // Progress counts what was played; it does not measure attention.
+  rpc SummarizeViewerProgress(SummarizeViewerProgressRequest) returns (SummarizeViewerProgressResponse);
+
+  // Start a CSV export of the progress records of one video, or of the
+  // videos carrying a tag. The file is built in the background: poll
+  // GetProgressExport until status is "ready", then download it from
+  // download_url. At most 5 exports per app per hour.
+  rpc CreateProgressExport(CreateProgressExportRequest) returns (CreateProgressExportResponse);
+
+  // One progress export. While it is ready, the response carries a
+  // download link valid for one hour, made fresh on every call.
+  rpc GetProgressExport(GetProgressExportRequest) returns (GetProgressExportResponse);
 }
 
 // =============================================================================
@@ -661,6 +718,23 @@ message Video {
   // work is worth at the normal price. Absent on every other video.
   optional VideoFreeTrial free_trial = 60;
 
+  // Set when only the beginning of the source was processed because the
+  // source was longer than a limit, and absent when the whole source was
+  // processed. Today one limit does this: the free tier's output-duration
+  // limit, which applies while the organization has no usable payment method.
+  // The renditions, poster, thumbnails, previews, captions, transcript and
+  // insights this video's processing produced cover the processed part only,
+  // and duration_seconds is its length. Set as soon as the source has been
+  // measured, so a video still processing already carries it; if that
+  // processing then fails, the video is in error and this still describes the
+  // shortened processing that was attempted. A video created through
+  // JobService.CreateJob is never shortened: such a job is refused with
+  // output_duration_limit_exceeded instead, and a JobService.CreateJob job
+  // that reads this video (input_video_id) reads its whole original file. Not
+  // set by the free captions trial, which reports its own shortening as
+  // free_trial.clipped.
+  optional VideoTruncation truncation = 61;
+
   // Resource type discriminator. Always "video" for this message.
   // Lets webhook consumers and polyglot SDKs identify the resource without
   // out-of-band knowledge of the field name. Server-set; ignored on requests.
@@ -710,7 +784,7 @@ message VideoTextTrack {
   // name of its language, followed by its style in parentheses when the
   // track is not the language's default style: "Bulgarian" for the
   // default, "Bulgarian (compact)" for another style (see style_variant). A
-  // language with one style is labelled without a style. For a track
+  // language with one style is labeled without a style. For a track
   // attached with CreateTextTrack it is the label that was supplied, else
   // the English name of its language ("English", "English (CC)" for
   // captions). For a track supplied on a transcode job it is the label that
@@ -781,7 +855,7 @@ message VideoTextTrack {
 
   // Whether this auto-generated track is its language's default style: the
   // one the player selects for the language, the one translations are made
-  // from, and the one labelled with the language name alone. A language can
+  // from, and the one labeled with the language name alone. A language can
   // carry its AI captions in several styles (VideoService.RestyleCaptions
   // adds one); exactly one of them is the default
   // (VideoService.SetDefaultCaptionStyle changes it). Always true for
@@ -1244,6 +1318,29 @@ message VideoFreeTrial {
   // first max_duration_seconds were encoded, captioned and summarized. The
   // video's duration is then that shorter length.
   bool clipped = 2;
+}
+
+// How much of a video's source was processed, when not all of it was.
+message VideoTruncation {
+  // Why the source was shortened.
+  VideoTruncationReason reason = 1;
+
+  // Length of the whole source, in seconds, as measured when it was read.
+  double source_duration_seconds = 2;
+
+  // Length of the part that was processed, in seconds, counted from the start
+  // of the source. Always less than source_duration_seconds.
+  double encoded_duration_seconds = 3;
+}
+
+// Why a video's source was shortened.
+enum VideoTruncationReason {
+  VIDEO_TRUNCATION_REASON_UNSPECIFIED = 0;
+  // The free tier's output-duration limit, which applies while the
+  // organization has no usable payment method. Adding a payment method lifts
+  // it for videos uploaded afterwards. This video stays shortened: to get all
+  // of it, add a payment method and upload the file again.
+  VIDEO_TRUNCATION_REASON_FREE_TIER_LIMIT = 1;
 }
 
 // Request for the organization's free trial status.

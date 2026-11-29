@@ -617,6 +617,11 @@ export class BillingProfile extends Message<BillingProfile> {
    *   "exempt"                   the org is not required to hold a payment
    *                              method, so standing is always active
    *   "no_payment_method"        none has ever been on file
+   *   "billing_setup_incomplete" billing setup was never completed at the
+   *                              payment provider, so usage cannot be charged
+   *                              yet — even if a payment method is on file.
+   *                              Standing is free until it is completed through
+   *                              CreateBillingPortalSession
    *   "card_expired"             one is on file and its expiry has passed
    *   "card_removed"             one we had observed is gone
    *   "invoice_past_due"         an invoice failed to collect
@@ -863,6 +868,69 @@ export class BillingPortalSession extends Message<BillingPortalSession> {
 
   static equals(a: BillingPortalSession | PlainMessage<BillingPortalSession> | undefined, b: BillingPortalSession | PlainMessage<BillingPortalSession> | undefined): boolean {
     return proto3.util.equals(BillingPortalSession, a, b);
+  }
+}
+
+/**
+ * A hosted checkout page at the payment provider that saves a payment method
+ * and completes the organization's billing setup in one step.
+ *
+ * Nothing is charged at checkout: usage is billed monthly in arrears, exactly
+ * as for an organization that added its payment method through the portal.
+ *
+ * @generated from message transcodely.v1.BillingCheckoutSession
+ */
+export class BillingCheckoutSession extends Message<BillingCheckoutSession> {
+  /**
+   * Object type, always "billing_checkout_session".
+   *
+   * @generated from field: string object = 1;
+   */
+  object = "";
+
+  /**
+   * Where to send the browser. When the customer finishes, the provider sends
+   * them back to the dashboard's billing page.
+   *
+   * @generated from field: string url = 2;
+   */
+  url = "";
+
+  /**
+   * When the checkout page stops working. Request a new one rather than
+   * storing this.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 3;
+   */
+  expiresAt?: Timestamp;
+
+  constructor(data?: PartialMessage<BillingCheckoutSession>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.BillingCheckoutSession";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "object", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "expires_at", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): BillingCheckoutSession {
+    return new BillingCheckoutSession().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): BillingCheckoutSession {
+    return new BillingCheckoutSession().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): BillingCheckoutSession {
+    return new BillingCheckoutSession().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: BillingCheckoutSession | PlainMessage<BillingCheckoutSession> | undefined, b: BillingCheckoutSession | PlainMessage<BillingCheckoutSession> | undefined): boolean {
+    return proto3.util.equals(BillingCheckoutSession, a, b);
   }
 }
 
@@ -1632,17 +1700,28 @@ export class CreateBillingPortalSessionRequest extends Message<CreateBillingPort
 }
 
 /**
- * Response carrying the portal session to redirect to.
+ * Response carrying where to send the customer. Exactly one of session and
+ * checkout is present.
  *
  * @generated from message transcodely.v1.CreateBillingPortalSessionResponse
  */
 export class CreateBillingPortalSessionResponse extends Message<CreateBillingPortalSessionResponse> {
   /**
-   * The session. Redirect the browser to its url.
+   * The portal session. Present when the organization's billing setup is
+   * complete: mount the embedded payment-method form with its session_token,
+   * or redirect the browser to its url. Absent when checkout is present.
    *
    * @generated from field: transcodely.v1.BillingPortalSession session = 1;
    */
   session?: BillingPortalSession;
+
+  /**
+   * A hosted checkout. Present when the organization has not completed billing
+   * setup: redirect the browser to its url. Absent when session is present.
+   *
+   * @generated from field: transcodely.v1.BillingCheckoutSession checkout = 2;
+   */
+  checkout?: BillingCheckoutSession;
 
   constructor(data?: PartialMessage<CreateBillingPortalSessionResponse>) {
     super();
@@ -1653,6 +1732,7 @@ export class CreateBillingPortalSessionResponse extends Message<CreateBillingPor
   static readonly typeName = "transcodely.v1.CreateBillingPortalSessionResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "session", kind: "message", T: BillingPortalSession },
+    { no: 2, name: "checkout", kind: "message", T: BillingCheckoutSession },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateBillingPortalSessionResponse {

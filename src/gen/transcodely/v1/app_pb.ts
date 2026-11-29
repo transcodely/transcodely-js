@@ -8,7 +8,7 @@
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
 import { Message, proto3, Timestamp } from "@bufbuild/protobuf";
 import { CueStyle } from "./subtitles_pb.js";
-import { PaginationRequest, PaginationResponse } from "./common_pb.js";
+import { PaginationRequest, PaginationResponse, QualityTier } from "./common_pb.js";
 
 /**
  * App status.
@@ -616,6 +616,17 @@ export class GetAppResponse extends Message<GetAppResponse> {
    */
   app?: App;
 
+  /**
+   * What a new job or video on this app may ask for right now: the limits of
+   * the app's plan, or the free tier's while its organization has no usable
+   * payment method or an unpaid invoice. Resolved when this response is built, so it changes as
+   * soon as the account does. Returned by GetApp only. Absent when the limits
+   * could not be read.
+   *
+   * @generated from field: optional transcodely.v1.AppEffectiveLimits effective_limits = 2;
+   */
+  effectiveLimits?: AppEffectiveLimits;
+
   constructor(data?: PartialMessage<GetAppResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -625,6 +636,7 @@ export class GetAppResponse extends Message<GetAppResponse> {
   static readonly typeName = "transcodely.v1.GetAppResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "app", kind: "message", T: App },
+    { no: 2, name: "effective_limits", kind: "message", T: AppEffectiveLimits, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetAppResponse {
@@ -641,6 +653,70 @@ export class GetAppResponse extends Message<GetAppResponse> {
 
   static equals(a: GetAppResponse | PlainMessage<GetAppResponse> | undefined, b: GetAppResponse | PlainMessage<GetAppResponse> | undefined): boolean {
     return proto3.util.equals(GetAppResponse, a, b);
+  }
+}
+
+/**
+ * The job-shape limits in force for one app.
+ *
+ * @generated from message transcodely.v1.AppEffectiveLimits
+ */
+export class AppEffectiveLimits extends Message<AppEffectiveLimits> {
+  /**
+   * The longest stretch of a source that one job may encode, in seconds.
+   * Absent when there is no limit.
+   *
+   * @generated from field: optional int32 max_output_duration_seconds = 1;
+   */
+  maxOutputDurationSeconds?: number;
+
+  /**
+   * The quality tiers a job may use. Empty when every tier is allowed.
+   *
+   * @generated from field: repeated transcodely.v1.QualityTier allowed_quality_tiers = 2;
+   */
+  allowedQualityTiers: QualityTier[] = [];
+
+  /**
+   * True when these are the free tier's limits because the organization has
+   * no usable payment method. A hosted video (VideoService upload or
+   * CreateFromUrl) longer than max_output_duration_seconds is then processed
+   * up to that length and carries Video.truncation; a JobService.CreateJob job
+   * that long is refused with output_duration_limit_exceeded. Adding a payment
+   * method lifts these limits. False otherwise, including for an organization
+   * limited for an unpaid invoice: there an over-long video is refused.
+   *
+   * @generated from field: bool free_tier = 3;
+   */
+  freeTier = false;
+
+  constructor(data?: PartialMessage<AppEffectiveLimits>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.AppEffectiveLimits";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "max_output_duration_seconds", kind: "scalar", T: 5 /* ScalarType.INT32 */, opt: true },
+    { no: 2, name: "allowed_quality_tiers", kind: "enum", T: proto3.getEnumType(QualityTier), repeated: true },
+    { no: 3, name: "free_tier", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AppEffectiveLimits {
+    return new AppEffectiveLimits().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AppEffectiveLimits {
+    return new AppEffectiveLimits().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AppEffectiveLimits {
+    return new AppEffectiveLimits().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AppEffectiveLimits | PlainMessage<AppEffectiveLimits> | undefined, b: AppEffectiveLimits | PlainMessage<AppEffectiveLimits> | undefined): boolean {
+    return proto3.util.equals(AppEffectiveLimits, a, b);
   }
 }
 
@@ -1144,6 +1220,32 @@ export class HostingConfig extends Message<HostingConfig> {
    */
   deliveryRegions: string[] = [];
 
+  /**
+   * Sites allowed to embed this app's hosted player, up to 20 entries. Empty
+   * (the default) means any site may embed it.
+   *
+   * Each entry is a hostname ("example.com", "learn.example.co.uk"),
+   * optionally with a leading "*." for any subdomain ("*.example.com" does
+   * not include "example.com" itself; list both), optionally with a port
+   * ("localhost:8080"). No scheme, path or query. Entries are stored
+   * lowercased and de-duplicated; an invalid entry is refused with
+   * invalid_argument naming hosting_config.allowed_embed_domains[i].
+   *
+   * With a non-empty list, every player page and guide page of the app (all
+   * visibilities, with or without a playback token) is served with
+   * Content-Security-Policy: frame-ancestors listing these sites over https
+   * (and http for localhost and 127.0.0.1), so browsers refuse to show it
+   * framed anywhere else. A private video opened directly, not inside a
+   * frame, then shows "This video can only be watched on the site it belongs
+   * to" (status 403).
+   *
+   * On UpdateHostingConfig an empty list leaves the setting unchanged and a
+   * non-empty list replaces it; send clear_allowed_embed_domains to empty it.
+   *
+   * @generated from field: repeated string allowed_embed_domains = 8;
+   */
+  allowedEmbedDomains: string[] = [];
+
   constructor(data?: PartialMessage<HostingConfig>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1159,6 +1261,7 @@ export class HostingConfig extends Message<HostingConfig> {
     { no: 5, name: "delete_source_after_days", kind: "scalar", T: 5 /* ScalarType.INT32 */, opt: true },
     { no: 6, name: "guide_pages_enabled", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 7, name: "delivery_regions", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 8, name: "allowed_embed_domains", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): HostingConfig {
@@ -1274,6 +1377,15 @@ export class UpdateHostingConfigRequest extends Message<UpdateHostingConfigReque
    */
   hostingConfig?: HostingConfig;
 
+  /**
+   * Empty the app's allowed_embed_domains, so any site may embed its player
+   * again. Refused together with a non-empty
+   * hosting_config.allowed_embed_domains.
+   *
+   * @generated from field: bool clear_allowed_embed_domains = 3;
+   */
+  clearAllowedEmbedDomains = false;
+
   constructor(data?: PartialMessage<UpdateHostingConfigRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1284,6 +1396,7 @@ export class UpdateHostingConfigRequest extends Message<UpdateHostingConfigReque
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "hosting_config", kind: "message", T: HostingConfig },
+    { no: 3, name: "clear_allowed_embed_domains", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateHostingConfigRequest {
