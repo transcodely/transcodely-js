@@ -224,6 +224,10 @@ export {
   type CreateTextTrackResponse,
   type CompleteTextTrackUploadResponse,
   type DeleteTextTrackResponse,
+  // Video.truncation: present when a hosted video was processed only up to
+  // the free tier's length limit (source vs encoded duration and the reason).
+  type VideoTruncation,
+  VideoTruncationReason,
   FreeTrialStatus,
   FreeTrialUnavailableReason,
   GuidePageSetting,
@@ -240,6 +244,60 @@ export {
   type DeleteTextTrackRequest,
   VideoTextTrackStatus,
 } from "./gen/transcodely/v1/video_text_track_pb.js";
+
+// Protected playback: client.playbackSigningKeys, videos.createPlaybackToken,
+// and signPlaybackToken (below) to sign a token locally. A signing key's
+// secret is shown once, at create or rotate.
+export {
+  type PlaybackSigningKey,
+  type CreatePlaybackSigningKeyRequest,
+  type CreatePlaybackSigningKeyResponse,
+  type ListPlaybackSigningKeysRequest,
+  type ListPlaybackSigningKeysResponse,
+  type RotatePlaybackSigningKeyRequest,
+  type RotatePlaybackSigningKeyResponse,
+  type DeletePlaybackSigningKeyRequest,
+  type DeletePlaybackSigningKeyResponse,
+  type CreatePlaybackTokenRequest,
+  type CreatePlaybackTokenResponse,
+} from "./gen/transcodely/v1/playback_pb.js";
+
+export {
+  signPlaybackToken,
+  PLAYBACK_TOKEN_PREFIX,
+  PLAYBACK_MAX_RESOLUTIONS,
+  DEFAULT_PLAYBACK_TOKEN_EXPIRES_IN,
+  MIN_PLAYBACK_TOKEN_EXPIRES_IN,
+  MAX_PLAYBACK_TOKEN_EXPIRES_IN,
+  type SignPlaybackTokenParams,
+  type PlaybackMaxResolution,
+} from "./playback/sign.js";
+
+// Viewer progress: how much of a video one viewer played in the hosted player
+// (videos.getViewerProgress / listViewerProgress / deleteViewerData), plus the
+// course roll-up and CSV export (summarizeViewerProgress, create/getProgressExport).
+export {
+  type ViewerProgress,
+  type GetViewerProgressRequest,
+  type GetViewerProgressResponse,
+  type ListViewerProgressRequest,
+  type ListViewerProgressResponse,
+  type DeleteViewerDataRequest,
+  type DeleteViewerDataResponse,
+} from "./gen/transcodely/v1/viewer_progress_pb.js";
+
+export {
+  type SummarizeViewerProgressRequest,
+  type SummarizeViewerProgressResponse,
+  type ViewerProgressSummary,
+  type VideoProgressSummary,
+  type ProgressExport,
+  type CreateProgressExportRequest,
+  type CreateProgressExportResponse,
+  type GetProgressExportRequest,
+  type GetProgressExportResponse,
+  ProgressExportStatus,
+} from "./gen/transcodely/v1/viewer_progress_report_pb.js";
 
 // Presets.
 export {
@@ -349,10 +407,27 @@ export {
   type CancelImportResponse,
   type ListImportItemsRequest,
   type ListImportItemsResponse,
+  // Vimeo import (ImportSourceType.VIMEO): not available yet. The API refuses
+  // it with parameter_unsupported until it is switched on.
+  type VimeoImportSource,
+  type ImportSourceFile,
+  type ImportSourceAccount,
+  type ImportPreview,
+  type ImportPreviewFolder,
+  type ImportPreviewVideo,
+  type ImportPreviewCounts,
+  type PreviewImportRequest,
+  type PreviewImportResponse,
+  type UpdateImportSourceCredentialsRequest,
+  type UpdateImportSourceCredentialsResponse,
+  type ExportImportMappingRequest,
+  type ExportImportMappingResponse,
   ImportStatus,
   ImportPauseReason,
   ImportItemStatus,
   ImportSourceType,
+  ImportSourceSkipReason,
+  ImportMappingFormat,
 } from "./gen/transcodely/v1/import_pb.js";
 
 // Apps.
@@ -364,6 +439,8 @@ export {
   type CreateAppResponse,
   type GetAppRequest,
   type GetAppResponse,
+  // apps.getEffectiveLimits: the job-shape limits in force for an app.
+  type AppEffectiveLimits,
   type UpdateAppRequest,
   type UpdateAppResponse,
   type ListAppsRequest,
@@ -418,6 +495,9 @@ export {
   type BillingProfile,
   type BillingPaymentMethod,
   type BillingPortalSession,
+  // billing.createBillingSession returns a checkout instead of a portal
+  // session while the organization's billing setup is incomplete.
+  type BillingCheckoutSession,
   type GetBillingProfileRequest,
   type GetBillingProfileResponse,
   type CreateBillingPortalSessionRequest,
@@ -574,6 +654,7 @@ export {
   type UpdateOrganizationResponse,
   type ListOrganizationsRequest,
   type ListOrganizationsResponse,
+  type SignupAttribution,
   OrganizationStatus,
 } from "./gen/transcodely/v1/organization_pb.js";
 

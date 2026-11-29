@@ -1,0 +1,186 @@
+// Viewer progress: how far one viewer got through one video in the hosted
+// player. See docs/features/viewer-progress.md.
+syntax = "proto3";
+
+package transcodely.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// One viewer's progress through one video, recorded by the hosted player for
+// a page opened with a playback token whose "sub" claim names the viewer.
+// The viewer id is your own opaque identifier (never an email address or a
+// name). Updated at most once every 10 seconds while the video plays, plus
+// once when the viewer pauses, reaches the end or closes the page, so
+// position_seconds can lag the browser by that much. The browser reports what
+// was played, so a viewer can overstate their OWN progress (played time may
+// grow by at most 2.5x the real time since the last update or since the page
+// loaded, whichever is later, so faking completion
+// still takes about 35-40% of the video's length); nobody can write another
+// viewer's.
+message ViewerProgress {
+  // Record id (e.g., "vpg_a1b2c3d4e5f6g7").
+  string id = 1;
+
+  // Always "viewer_progress".
+  string object = 2;
+
+  // The app the video belongs to.
+  string app_id = 3;
+
+  // The video.
+  string video_id = 4;
+
+  // The viewer: the playback token's "sub".
+  string viewer_id = 5;
+
+  // Playhead position at the last update, in seconds. Where the player
+  // resumes on the viewer's next visit, on any device.
+  double position_seconds = 6;
+
+  // Seconds of the video actually played, counted once however often a part
+  // was rewatched. Seeking does not add to it.
+  double played_seconds = 7;
+
+  // The video's duration in seconds.
+  double duration_seconds = 8;
+
+  // played_seconds / duration_seconds, from 0 to 1.
+  double percent_played = 9;
+
+  // Whether percent_played has reached complete_threshold. Once true it
+  // stays true.
+  bool completed = 10;
+
+  // When the record became completed. Absent until then.
+  optional google.protobuf.Timestamp completed_at = 11;
+
+  // When the first progress was recorded.
+  google.protobuf.Timestamp created_at = 12;
+
+  // When progress was last recorded.
+  google.protobuf.Timestamp updated_at = 13;
+
+  // The share of the video that completes this record, 0.1 to 1.0: the
+  // "cmp" claim of the playback token of the page that last wrote it
+  // (CreatePlaybackToken's complete_at), default 0.9. The player URL's
+  // complete_at parameter does not change it.
+  double complete_threshold = 14;
+}
+
+// Request for one viewer's progress through one video.
+message GetViewerProgressRequest {
+  // The video.
+  string video_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 32,
+      pattern: "^vid_[a-zA-Z0-9_-]+$"
+    }
+  ];
+
+  // The viewer id, 1 to 128 characters: the "sub" of the playback tokens you
+  // issued for this viewer.
+  string viewer_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1,
+      max_len: 128
+    }
+  ];
+}
+
+// One progress record.
+message GetViewerProgressResponse {
+  // The record.
+  ViewerProgress progress = 1;
+}
+
+// Request to list progress records: one viewer's (viewer_id), every viewer's
+// of one video (video_id), or every viewer's of every video carrying a tag
+// (tag). Exactly one of the three is required. A record a viewer is still
+// playing moves to the front when it is updated, so it can appear on two
+// pages, or be missed, during one walk through the list; for a consistent
+// copy of many records use CreateProgressExport.
+message ListViewerProgressRequest {
+  // The viewer id, 1 to 128 characters: lists that viewer's records.
+  string viewer_id = 1 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string = {
+      min_len: 1,
+      max_len: 128
+    }
+  ];
+
+  // Records per page, 1 to 100. Default 20.
+  optional int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1,
+    lte: 100
+  }];
+
+  // next_page_token from the previous response.
+  optional string page_token = 3 [(buf.validate.field).string.max_len = 256];
+
+  // The app whose records to list. Optional with an API key (the key's own
+  // app); in the dashboard, defaults to the organization's app.
+  optional string app_id = 4 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^app_[a-zA-Z0-9_-]+$"
+  }];
+
+  // A video id: lists every viewer's record for that video. The video must
+  // belong to the app.
+  optional string video_id = 5 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^vid_[a-zA-Z0-9_-]+$"
+  }];
+
+  // A video tag (for example a course name): lists every viewer's records
+  // for every video in the app that carries this tag, at most 200 videos.
+  // A tag on more than 200 videos is refused.
+  optional string tag = 6 [(buf.validate.field).string = {
+    min_len: 1,
+    max_len: 256
+  }];
+
+  // Only records whose completion state is this: true for completed
+  // records, false for records not completed yet.
+  optional bool completed = 7;
+
+  // Only records updated after this moment.
+  optional google.protobuf.Timestamp updated_after = 8;
+}
+
+// A page of progress records.
+message ListViewerProgressResponse {
+  // Most recently updated first.
+  repeated ViewerProgress progress = 1;
+
+  // Token for the next page. Absent on the last page.
+  optional string next_page_token = 2;
+}
+
+// Request to delete one viewer's progress records.
+message DeleteViewerDataRequest {
+  // The viewer id, 1 to 128 characters.
+  string viewer_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1,
+      max_len: 128
+    }
+  ];
+
+  // The app whose records to delete. Optional with an API key (the key's own
+  // app); in the dashboard, defaults to the organization's app.
+  optional string app_id = 2 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^app_[a-zA-Z0-9_-]+$"
+  }];
+}
+
+// Result of deleting a viewer's data.
+message DeleteViewerDataResponse {
+  // How many progress records were deleted.
+  int32 deleted_count = 1;
+}

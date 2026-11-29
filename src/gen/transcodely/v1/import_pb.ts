@@ -32,7 +32,7 @@
 // @ts-nocheck
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
-import { Message, proto3, Timestamp } from "@bufbuild/protobuf";
+import { Message, proto3, protoInt64, Timestamp } from "@bufbuild/protobuf";
 import { PaginationRequest, PaginationResponse } from "./common_pb.js";
 
 /**
@@ -148,6 +148,24 @@ export enum ImportPauseReason {
    * @generated from enum value: IMPORT_PAUSE_REASON_MANUAL = 5;
    */
   MANUAL = 5,
+
+  /**
+   * The source (e.g. Vimeo) rejected the import's credential: it was revoked
+   * or lacks a required scope. Give a new one with UpdateSourceCredentials,
+   * which resumes the import.
+   *
+   * @generated from enum value: IMPORT_PAUSE_REASON_SOURCE_CREDENTIALS_INVALID = 6;
+   */
+  SOURCE_CREDENTIALS_INVALID = 6,
+
+  /**
+   * The import's source credential was deleted because it was given more
+   * than 7 days ago. Give a new one with UpdateSourceCredentials, which
+   * resumes the import.
+   *
+   * @generated from enum value: IMPORT_PAUSE_REASON_SOURCE_CREDENTIALS_EXPIRED = 7;
+   */
+  SOURCE_CREDENTIALS_EXPIRED = 7,
 }
 // Retrieve enum metadata with: proto3.getEnumType(ImportPauseReason)
 proto3.util.setEnumType(ImportPauseReason, "transcodely.v1.ImportPauseReason", [
@@ -157,6 +175,8 @@ proto3.util.setEnumType(ImportPauseReason, "transcodely.v1.ImportPauseReason", [
   { no: 3, name: "IMPORT_PAUSE_REASON_BILLING" },
   { no: 4, name: "IMPORT_PAUSE_REASON_HOSTING_UNAVAILABLE" },
   { no: 5, name: "IMPORT_PAUSE_REASON_MANUAL" },
+  { no: 6, name: "IMPORT_PAUSE_REASON_SOURCE_CREDENTIALS_INVALID" },
+  { no: 7, name: "IMPORT_PAUSE_REASON_SOURCE_CREDENTIALS_EXPIRED" },
 ]);
 
 /**
@@ -244,11 +264,100 @@ export enum ImportSourceType {
    * @generated from enum value: IMPORT_SOURCE_TYPE_URLS = 1;
    */
   URLS = 1,
+
+  /**
+   * A Vimeo library, read with a Vimeo personal access token. Not available
+   * yet: until it has been run against a live Vimeo account, every request
+   * with this source (Preview, Create, Start, Resume, UpdateSourceCredentials)
+   * is refused with `invalid_argument`, error code `parameter_unsupported`,
+   * "Vimeo import is not available yet.", before anything is stored or Vimeo
+   * is called.
+   *
+   * @generated from enum value: IMPORT_SOURCE_TYPE_VIMEO = 2;
+   */
+  VIMEO = 2,
 }
 // Retrieve enum metadata with: proto3.getEnumType(ImportSourceType)
 proto3.util.setEnumType(ImportSourceType, "transcodely.v1.ImportSourceType", [
   { no: 0, name: "IMPORT_SOURCE_TYPE_UNSPECIFIED" },
   { no: 1, name: "IMPORT_SOURCE_TYPE_URLS" },
+  { no: 2, name: "IMPORT_SOURCE_TYPE_VIMEO" },
+]);
+
+/**
+ * Why a video in a source library cannot be imported.
+ *
+ * @generated from enum transcodely.v1.ImportSourceSkipReason
+ */
+export enum ImportSourceSkipReason {
+  /**
+   * @generated from enum value: IMPORT_SOURCE_SKIP_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The source offered no file to download. On Vimeo: the account's plan
+   * does not allow downloads through the API, or the token lacks the
+   * video_files scope.
+   *
+   * @generated from enum value: IMPORT_SOURCE_SKIP_REASON_NO_DOWNLOAD_ACCESS = 1;
+   */
+  NO_DOWNLOAD_ACCESS = 1,
+
+  /**
+   * The video belongs to another account on the source; only its owner's
+   * credential can download it.
+   *
+   * @generated from enum value: IMPORT_SOURCE_SKIP_REASON_NOT_OWNER = 2;
+   */
+  NOT_OWNER = 2,
+
+  /**
+   * The video has nothing to import right now: still processing on the
+   * source, failed there, over the source account's quota, or a live event.
+   *
+   * @generated from enum value: IMPORT_SOURCE_SKIP_REASON_SOURCE_UNAVAILABLE = 3;
+   */
+  SOURCE_UNAVAILABLE = 3,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ImportSourceSkipReason)
+proto3.util.setEnumType(ImportSourceSkipReason, "transcodely.v1.ImportSourceSkipReason", [
+  { no: 0, name: "IMPORT_SOURCE_SKIP_REASON_UNSPECIFIED" },
+  { no: 1, name: "IMPORT_SOURCE_SKIP_REASON_NO_DOWNLOAD_ACCESS" },
+  { no: 2, name: "IMPORT_SOURCE_SKIP_REASON_NOT_OWNER" },
+  { no: 3, name: "IMPORT_SOURCE_SKIP_REASON_SOURCE_UNAVAILABLE" },
+]);
+
+/**
+ * Format of an import mapping file.
+ *
+ * @generated from enum transcodely.v1.ImportMappingFormat
+ */
+export enum ImportMappingFormat {
+  /**
+   * @generated from enum value: IMPORT_MAPPING_FORMAT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Comma-separated values with a header row.
+   *
+   * @generated from enum value: IMPORT_MAPPING_FORMAT_CSV = 1;
+   */
+  CSV = 1,
+
+  /**
+   * A JSON array of objects.
+   *
+   * @generated from enum value: IMPORT_MAPPING_FORMAT_JSON = 2;
+   */
+  JSON = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(ImportMappingFormat)
+proto3.util.setEnumType(ImportMappingFormat, "transcodely.v1.ImportMappingFormat", [
+  { no: 0, name: "IMPORT_MAPPING_FORMAT_UNSPECIFIED" },
+  { no: 1, name: "IMPORT_MAPPING_FORMAT_CSV" },
+  { no: 2, name: "IMPORT_MAPPING_FORMAT_JSON" },
 ]);
 
 /**
@@ -258,11 +367,20 @@ proto3.util.setEnumType(ImportSourceType, "transcodely.v1.ImportSourceType", [
  */
 export class ImportSource extends Message<ImportSource> {
   /**
-   * Source type. Only `urls` is supported.
+   * Source type: `urls` (items submitted in the request) or `vimeo` (items
+   * read from a Vimeo library).
    *
    * @generated from field: transcodely.v1.ImportSourceType type = 1;
    */
   type = ImportSourceType.UNSPECIFIED;
+
+  /**
+   * The Vimeo library to import. Required when type is `vimeo`, refused
+   * otherwise.
+   *
+   * @generated from field: transcodely.v1.VimeoImportSource vimeo = 2;
+   */
+  vimeo?: VimeoImportSource;
 
   constructor(data?: PartialMessage<ImportSource>) {
     super();
@@ -273,6 +391,7 @@ export class ImportSource extends Message<ImportSource> {
   static readonly typeName = "transcodely.v1.ImportSource";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "type", kind: "enum", T: proto3.getEnumType(ImportSourceType) },
+    { no: 2, name: "vimeo", kind: "message", T: VimeoImportSource },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportSource {
@@ -289,6 +408,101 @@ export class ImportSource extends Message<ImportSource> {
 
   static equals(a: ImportSource | PlainMessage<ImportSource> | undefined, b: ImportSource | PlainMessage<ImportSource> | undefined): boolean {
     return proto3.util.equals(ImportSource, a, b);
+  }
+}
+
+/**
+ * A Vimeo library as an import source. Beta.
+ *
+ * @generated from message transcodely.v1.VimeoImportSource
+ */
+export class VimeoImportSource extends Message<VimeoImportSource> {
+  /**
+   * A Vimeo personal access token for the account that owns the videos, with
+   * the `public`, `private` and `video_files` scopes. Write-only: accepted on
+   * Create, Preview and UpdateSourceCredentials and never returned. Stored
+   * encrypted, and deleted when the import completes or is canceled, and 7
+   * days after it was given in any case.
+   *
+   * @generated from field: string access_token = 1;
+   */
+  accessToken = "";
+
+  /**
+   * Vimeo folder ids to import, each with everything below it. Empty: the
+   * whole library.
+   *
+   * @generated from field: repeated string folder_ids = 2;
+   */
+  folderIds: string[] = [];
+
+  /**
+   * Attach the videos' Vimeo caption and subtitle tracks to the created
+   * videos once they are ready. Default true. A track the video cannot take
+   * (for example in a language we do not support) becomes a warning on its
+   * item, never a failure.
+   *
+   * @generated from field: optional bool include_text_tracks = 3;
+   */
+  includeTextTracks?: boolean;
+
+  /**
+   * Visibility of the created videos per Vimeo privacy setting (the video's
+   * privacy.view value: anybody, unlisted, disable, embed_only, nobody,
+   * password, contacts, users, ...), overriding the default mapping: anybody
+   * -> public; unlisted, disable ("hide from Vimeo") and embed_only ->
+   * unlisted; everything else -> private. Values: public, unlisted, private.
+   *
+   * @generated from field: map<string, string> visibility_mapping = 4;
+   */
+  visibilityMapping: { [key: string]: string } = {};
+
+  /**
+   * Output only: whether the import still holds a token. False once the
+   * import has completed or been canceled, or 7 days after the token was
+   * given.
+   *
+   * @generated from field: bool access_token_set = 5;
+   */
+  accessTokenSet = false;
+
+  /**
+   * Output only: the Vimeo account the token belongs to.
+   *
+   * @generated from field: string account_name = 6;
+   */
+  accountName = "";
+
+  constructor(data?: PartialMessage<VimeoImportSource>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.VimeoImportSource";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "access_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "folder_ids", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 3, name: "include_text_tracks", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
+    { no: 4, name: "visibility_mapping", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
+    { no: 5, name: "access_token_set", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 6, name: "account_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): VimeoImportSource {
+    return new VimeoImportSource().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): VimeoImportSource {
+    return new VimeoImportSource().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): VimeoImportSource {
+    return new VimeoImportSource().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: VimeoImportSource | PlainMessage<VimeoImportSource> | undefined, b: VimeoImportSource | PlainMessage<VimeoImportSource> | undefined): boolean {
+    return proto3.util.equals(VimeoImportSource, a, b);
   }
 }
 
@@ -1134,6 +1348,30 @@ export class ImportItem extends Message<ImportItem> {
    */
   updatedAt?: Timestamp;
 
+  /**
+   * The source's id of the video (e.g. the Vimeo video id). Empty for a
+   * `urls` import.
+   *
+   * @generated from field: string source_id = 21;
+   */
+  sourceId = "";
+
+  /**
+   * Which file of the source video was imported. Present once the item has
+   * been dispatched from a source library.
+   *
+   * @generated from field: transcodely.v1.ImportSourceFile source_file = 22;
+   */
+  sourceFile?: ImportSourceFile;
+
+  /**
+   * Number of the source video's caption and subtitle tracks attached to the
+   * created video.
+   *
+   * @generated from field: int32 text_tracks_attached = 23;
+   */
+  textTracksAttached = 0;
+
   constructor(data?: PartialMessage<ImportItem>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1162,6 +1400,9 @@ export class ImportItem extends Message<ImportItem> {
     { no: 18, name: "visibility", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 19, name: "created_at", kind: "message", T: Timestamp },
     { no: 20, name: "updated_at", kind: "message", T: Timestamp },
+    { no: 21, name: "source_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 22, name: "source_file", kind: "message", T: ImportSourceFile },
+    { no: 23, name: "text_tracks_attached", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportItem {
@@ -1182,6 +1423,81 @@ export class ImportItem extends Message<ImportItem> {
 }
 
 /**
+ * A file of a source video.
+ *
+ * @generated from message transcodely.v1.ImportSourceFile
+ */
+export class ImportSourceFile extends Message<ImportSourceFile> {
+  /**
+   * The source's label for the file: "source" for the original upload, else
+   * a rendition label such as "hd" or "sd".
+   *
+   * @generated from field: string quality = 1;
+   */
+  quality = "";
+
+  /**
+   * True for the original uploaded file. False means the import encodes a
+   * rendition the source made, not your original.
+   *
+   * @generated from field: bool is_original = 2;
+   */
+  isOriginal = false;
+
+  /**
+   * Frame width in pixels, when the source said.
+   *
+   * @generated from field: int32 width = 3;
+   */
+  width = 0;
+
+  /**
+   * Frame height in pixels, when the source said.
+   *
+   * @generated from field: int32 height = 4;
+   */
+  height = 0;
+
+  /**
+   * File size in bytes, when the source said.
+   *
+   * @generated from field: int64 size_bytes = 5;
+   */
+  sizeBytes = protoInt64.zero;
+
+  constructor(data?: PartialMessage<ImportSourceFile>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ImportSourceFile";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "quality", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "is_original", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 3, name: "width", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 4, name: "height", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 5, name: "size_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportSourceFile {
+    return new ImportSourceFile().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ImportSourceFile {
+    return new ImportSourceFile().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ImportSourceFile {
+    return new ImportSourceFile().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ImportSourceFile | PlainMessage<ImportSourceFile> | undefined, b: ImportSourceFile | PlainMessage<ImportSourceFile> | undefined): boolean {
+    return proto3.util.equals(ImportSourceFile, a, b);
+  }
+}
+
+/**
  * Request to create an import.
  *
  * @generated from message transcodely.v1.CreateImportRequest
@@ -1198,7 +1514,8 @@ export class CreateImportRequest extends Message<CreateImportRequest> {
   appId = "";
 
   /**
-   * Where the items come from: {"type": "urls"}.
+   * Where the items come from: {"type": "urls"}, or {"type": "vimeo",
+   * "vimeo": {"access_token": "..."}}.
    *
    * @generated from field: transcodely.v1.ImportSource source = 2;
    */
@@ -1213,7 +1530,9 @@ export class CreateImportRequest extends Message<CreateImportRequest> {
   defaults?: ImportDefaults;
 
   /**
-   * The first batch of items, 1 to 1,000. Append more with AddItems.
+   * The first batch of items, 1 to 1,000, for a `urls` import. Append more
+   * with AddItems. Must be empty for a source library (`vimeo`): its items
+   * are read from the library.
    *
    * @generated from field: repeated transcodely.v1.ImportItemInput items = 4;
    */
@@ -2181,6 +2500,745 @@ export class ListImportItemsResponse extends Message<ListImportItemsResponse> {
 
   static equals(a: ListImportItemsResponse | PlainMessage<ListImportItemsResponse> | undefined, b: ListImportItemsResponse | PlainMessage<ListImportItemsResponse> | undefined): boolean {
     return proto3.util.equals(ListImportItemsResponse, a, b);
+  }
+}
+
+/**
+ * Request to preview an import of a source library.
+ *
+ * @generated from message transcodely.v1.PreviewImportRequest
+ */
+export class PreviewImportRequest extends Message<PreviewImportRequest> {
+  /**
+   * App the import would create videos in (prices come from its rate card).
+   * API-key callers may omit it or pass their own app.
+   *
+   * @generated from field: string app_id = 1;
+   */
+  appId = "";
+
+  /**
+   * The library to read: {"type": "vimeo", "vimeo": {"access_token": "..."}}.
+   *
+   * @generated from field: transcodely.v1.ImportSource source = 2;
+   */
+  source?: ImportSource;
+
+  /**
+   * Settings the quote is computed with, as Create takes them.
+   *
+   * @generated from field: transcodely.v1.ImportDefaults defaults = 3;
+   */
+  defaults?: ImportDefaults;
+
+  constructor(data?: PartialMessage<PreviewImportRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.PreviewImportRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "app_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "source", kind: "message", T: ImportSource },
+    { no: 3, name: "defaults", kind: "message", T: ImportDefaults },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PreviewImportRequest {
+    return new PreviewImportRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PreviewImportRequest {
+    return new PreviewImportRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PreviewImportRequest {
+    return new PreviewImportRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: PreviewImportRequest | PlainMessage<PreviewImportRequest> | undefined, b: PreviewImportRequest | PlainMessage<PreviewImportRequest> | undefined): boolean {
+    return proto3.util.equals(PreviewImportRequest, a, b);
+  }
+}
+
+/**
+ * Response from previewing an import.
+ *
+ * @generated from message transcodely.v1.PreviewImportResponse
+ */
+export class PreviewImportResponse extends Message<PreviewImportResponse> {
+  /**
+   * What the import would bring in.
+   *
+   * @generated from field: transcodely.v1.ImportPreview preview = 1;
+   */
+  preview?: ImportPreview;
+
+  constructor(data?: PartialMessage<PreviewImportResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.PreviewImportResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "preview", kind: "message", T: ImportPreview },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PreviewImportResponse {
+    return new PreviewImportResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PreviewImportResponse {
+    return new PreviewImportResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PreviewImportResponse {
+    return new PreviewImportResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: PreviewImportResponse | PlainMessage<PreviewImportResponse> | undefined, b: PreviewImportResponse | PlainMessage<PreviewImportResponse> | undefined): boolean {
+    return proto3.util.equals(PreviewImportResponse, a, b);
+  }
+}
+
+/**
+ * A source library as an import would see it.
+ *
+ * @generated from message transcodely.v1.ImportPreview
+ */
+export class ImportPreview extends Message<ImportPreview> {
+  /**
+   * The source account the credential belongs to.
+   *
+   * @generated from field: transcodely.v1.ImportSourceAccount account = 1;
+   */
+  account?: ImportSourceAccount;
+
+  /**
+   * Required credential scopes the source says the credential lacks. Empty
+   * when nothing is missing or the source did not say.
+   *
+   * @generated from field: repeated string missing_scopes = 2;
+   */
+  missingScopes: string[] = [];
+
+  /**
+   * Notes about parts of the library the source would not list. The videos
+   * are all there; some may be shown without their folder.
+   *
+   * @generated from field: repeated string warnings = 3;
+   */
+  warnings: string[] = [];
+
+  /**
+   * Every folder of the library.
+   *
+   * @generated from field: repeated transcodely.v1.ImportPreviewFolder folders = 4;
+   */
+  folders: ImportPreviewFolder[] = [];
+
+  /**
+   * The videos in the selected folders (all videos when none are selected).
+   *
+   * @generated from field: repeated transcodely.v1.ImportPreviewVideo videos = 5;
+   */
+  videos: ImportPreviewVideo[] = [];
+
+  /**
+   * Counts over `videos`.
+   *
+   * @generated from field: transcodely.v1.ImportPreviewCounts counts = 6;
+   */
+  counts?: ImportPreviewCounts;
+
+  /**
+   * The quote for the importable videos in `videos`, with `defaults`.
+   *
+   * @generated from field: transcodely.v1.ImportQuote quote = 7;
+   */
+  quote?: ImportQuote;
+
+  constructor(data?: PartialMessage<ImportPreview>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ImportPreview";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "account", kind: "message", T: ImportSourceAccount },
+    { no: 2, name: "missing_scopes", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 3, name: "warnings", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 4, name: "folders", kind: "message", T: ImportPreviewFolder, repeated: true },
+    { no: 5, name: "videos", kind: "message", T: ImportPreviewVideo, repeated: true },
+    { no: 6, name: "counts", kind: "message", T: ImportPreviewCounts },
+    { no: 7, name: "quote", kind: "message", T: ImportQuote },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportPreview {
+    return new ImportPreview().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ImportPreview {
+    return new ImportPreview().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ImportPreview {
+    return new ImportPreview().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ImportPreview | PlainMessage<ImportPreview> | undefined, b: ImportPreview | PlainMessage<ImportPreview> | undefined): boolean {
+    return proto3.util.equals(ImportPreview, a, b);
+  }
+}
+
+/**
+ * The source account behind a credential.
+ *
+ * @generated from message transcodely.v1.ImportSourceAccount
+ */
+export class ImportSourceAccount extends Message<ImportSourceAccount> {
+  /**
+   * The source's account id.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * The account's display name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name = "";
+
+  /**
+   * The account's plan as the source names it, for reference only. Whether
+   * a video can be imported is decided per video, from what the source
+   * returns, never from this.
+   *
+   * @generated from field: string plan = 3;
+   */
+  plan = "";
+
+  constructor(data?: PartialMessage<ImportSourceAccount>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ImportSourceAccount";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "plan", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportSourceAccount {
+    return new ImportSourceAccount().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ImportSourceAccount {
+    return new ImportSourceAccount().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ImportSourceAccount {
+    return new ImportSourceAccount().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ImportSourceAccount | PlainMessage<ImportSourceAccount> | undefined, b: ImportSourceAccount | PlainMessage<ImportSourceAccount> | undefined): boolean {
+    return proto3.util.equals(ImportSourceAccount, a, b);
+  }
+}
+
+/**
+ * A folder of a source library. Imported videos are tagged folder:<name>.
+ *
+ * @generated from message transcodely.v1.ImportPreviewFolder
+ */
+export class ImportPreviewFolder extends Message<ImportPreviewFolder> {
+  /**
+   * The source's folder id; pass it in folder_ids to import this folder.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * Folder name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name = "";
+
+  /**
+   * The id of the folder this one is in. Empty for a top-level folder.
+   *
+   * @generated from field: string parent_id = 3;
+   */
+  parentId = "";
+
+  /**
+   * Number of videos in the folder, as the source counts them.
+   *
+   * @generated from field: int32 video_count = 4;
+   */
+  videoCount = 0;
+
+  constructor(data?: PartialMessage<ImportPreviewFolder>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ImportPreviewFolder";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "parent_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "video_count", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportPreviewFolder {
+    return new ImportPreviewFolder().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ImportPreviewFolder {
+    return new ImportPreviewFolder().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ImportPreviewFolder {
+    return new ImportPreviewFolder().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ImportPreviewFolder | PlainMessage<ImportPreviewFolder> | undefined, b: ImportPreviewFolder | PlainMessage<ImportPreviewFolder> | undefined): boolean {
+    return proto3.util.equals(ImportPreviewFolder, a, b);
+  }
+}
+
+/**
+ * A video of a source library.
+ *
+ * @generated from message transcodely.v1.ImportPreviewVideo
+ */
+export class ImportPreviewVideo extends Message<ImportPreviewVideo> {
+  /**
+   * The source's id of the video. Imported as external_id "vimeo:<id>".
+   *
+   * @generated from field: string source_id = 1;
+   */
+  sourceId = "";
+
+  /**
+   * The video's page on the source.
+   *
+   * @generated from field: string link = 2;
+   */
+  link = "";
+
+  /**
+   * Title.
+   *
+   * @generated from field: string title = 3;
+   */
+  title = "";
+
+  /**
+   * Duration in seconds, as the source reports it.
+   *
+   * @generated from field: int32 duration_seconds = 4;
+   */
+  durationSeconds = 0;
+
+  /**
+   * The deepest folder that holds the video. Empty for none.
+   *
+   * @generated from field: string folder_id = 5;
+   */
+  folderId = "";
+
+  /**
+   * The source's own privacy setting, e.g. Vimeo "anybody" or "password".
+   *
+   * @generated from field: string view_privacy = 6;
+   */
+  viewPrivacy = "";
+
+  /**
+   * The source's embed privacy, e.g. Vimeo "public" or "whitelist".
+   *
+   * @generated from field: string embed_privacy = 7;
+   */
+  embedPrivacy = "";
+
+  /**
+   * The visibility the created video would get: public, unlisted or private.
+   *
+   * @generated from field: string visibility = 8;
+   */
+  visibility = "";
+
+  /**
+   * Whether the video can be imported.
+   *
+   * @generated from field: bool importable = 9;
+   */
+  importable = false;
+
+  /**
+   * Why not, when importable is false.
+   *
+   * @generated from field: optional transcodely.v1.ImportSourceSkipReason reason = 10;
+   */
+  reason?: ImportSourceSkipReason;
+
+  /**
+   * Plain-language explanation of `reason`.
+   *
+   * @generated from field: string reason_message = 11;
+   */
+  reasonMessage = "";
+
+  /**
+   * The file the import would fetch, when importable.
+   *
+   * @generated from field: transcodely.v1.ImportSourceFile source_file = 12;
+   */
+  sourceFile?: ImportSourceFile;
+
+  /**
+   * The source's thumbnail URL. Not imported as the poster (the created
+   * video gets its own); listed in the mapping file.
+   *
+   * @generated from field: string thumbnail_url = 13;
+   */
+  thumbnailUrl = "";
+
+  constructor(data?: PartialMessage<ImportPreviewVideo>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ImportPreviewVideo";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "source_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "link", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "title", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "duration_seconds", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 5, name: "folder_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "view_privacy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "embed_privacy", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "visibility", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "importable", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 10, name: "reason", kind: "enum", T: proto3.getEnumType(ImportSourceSkipReason), opt: true },
+    { no: 11, name: "reason_message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 12, name: "source_file", kind: "message", T: ImportSourceFile },
+    { no: 13, name: "thumbnail_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportPreviewVideo {
+    return new ImportPreviewVideo().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ImportPreviewVideo {
+    return new ImportPreviewVideo().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ImportPreviewVideo {
+    return new ImportPreviewVideo().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ImportPreviewVideo | PlainMessage<ImportPreviewVideo> | undefined, b: ImportPreviewVideo | PlainMessage<ImportPreviewVideo> | undefined): boolean {
+    return proto3.util.equals(ImportPreviewVideo, a, b);
+  }
+}
+
+/**
+ * Counts over a preview's videos.
+ *
+ * @generated from message transcodely.v1.ImportPreviewCounts
+ */
+export class ImportPreviewCounts extends Message<ImportPreviewCounts> {
+  /**
+   * Videos listed.
+   *
+   * @generated from field: int32 videos = 1;
+   */
+  videos = 0;
+
+  /**
+   * Videos that can be imported.
+   *
+   * @generated from field: int32 importable = 2;
+   */
+  importable = 0;
+
+  /**
+   * Total duration of the listed videos, in seconds.
+   *
+   * @generated from field: int64 total_duration_seconds = 3;
+   */
+  totalDurationSeconds = protoInt64.zero;
+
+  /**
+   * Total duration of the importable videos, in seconds.
+   *
+   * @generated from field: int64 importable_duration_seconds = 4;
+   */
+  importableDurationSeconds = protoInt64.zero;
+
+  /**
+   * Videos that cannot be imported, per reason (no_download_access,
+   * not_owner, source_unavailable).
+   *
+   * @generated from field: map<string, int32> not_importable = 5;
+   */
+  notImportable: { [key: string]: number } = {};
+
+  constructor(data?: PartialMessage<ImportPreviewCounts>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ImportPreviewCounts";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "videos", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 2, name: "importable", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 3, name: "total_duration_seconds", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 4, name: "importable_duration_seconds", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 5, name: "not_importable", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 5 /* ScalarType.INT32 */} },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ImportPreviewCounts {
+    return new ImportPreviewCounts().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ImportPreviewCounts {
+    return new ImportPreviewCounts().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ImportPreviewCounts {
+    return new ImportPreviewCounts().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ImportPreviewCounts | PlainMessage<ImportPreviewCounts> | undefined, b: ImportPreviewCounts | PlainMessage<ImportPreviewCounts> | undefined): boolean {
+    return proto3.util.equals(ImportPreviewCounts, a, b);
+  }
+}
+
+/**
+ * Request to replace an import's source credential.
+ *
+ * @generated from message transcodely.v1.UpdateImportSourceCredentialsRequest
+ */
+export class UpdateImportSourceCredentialsRequest extends Message<UpdateImportSourceCredentialsRequest> {
+  /**
+   * ID of the import.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * App of the import. API-key callers may omit it or pass their own app.
+   *
+   * @generated from field: string app_id = 2;
+   */
+  appId = "";
+
+  /**
+   * The new credential, for the import's source type. Only access_token is
+   * read.
+   *
+   * @generated from field: transcodely.v1.VimeoImportSource vimeo = 3;
+   */
+  vimeo?: VimeoImportSource;
+
+  constructor(data?: PartialMessage<UpdateImportSourceCredentialsRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.UpdateImportSourceCredentialsRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "app_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "vimeo", kind: "message", T: VimeoImportSource },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateImportSourceCredentialsRequest {
+    return new UpdateImportSourceCredentialsRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): UpdateImportSourceCredentialsRequest {
+    return new UpdateImportSourceCredentialsRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): UpdateImportSourceCredentialsRequest {
+    return new UpdateImportSourceCredentialsRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: UpdateImportSourceCredentialsRequest | PlainMessage<UpdateImportSourceCredentialsRequest> | undefined, b: UpdateImportSourceCredentialsRequest | PlainMessage<UpdateImportSourceCredentialsRequest> | undefined): boolean {
+    return proto3.util.equals(UpdateImportSourceCredentialsRequest, a, b);
+  }
+}
+
+/**
+ * Response from replacing an import's source credential.
+ *
+ * @generated from message transcodely.v1.UpdateImportSourceCredentialsResponse
+ */
+export class UpdateImportSourceCredentialsResponse extends Message<UpdateImportSourceCredentialsResponse> {
+  /**
+   * The import, `running` again if it was paused for its credential.
+   *
+   * @generated from field: transcodely.v1.Import import = 1;
+   */
+  import?: Import;
+
+  constructor(data?: PartialMessage<UpdateImportSourceCredentialsResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.UpdateImportSourceCredentialsResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "import", kind: "message", T: Import },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateImportSourceCredentialsResponse {
+    return new UpdateImportSourceCredentialsResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): UpdateImportSourceCredentialsResponse {
+    return new UpdateImportSourceCredentialsResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): UpdateImportSourceCredentialsResponse {
+    return new UpdateImportSourceCredentialsResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: UpdateImportSourceCredentialsResponse | PlainMessage<UpdateImportSourceCredentialsResponse> | undefined, b: UpdateImportSourceCredentialsResponse | PlainMessage<UpdateImportSourceCredentialsResponse> | undefined): boolean {
+    return proto3.util.equals(UpdateImportSourceCredentialsResponse, a, b);
+  }
+}
+
+/**
+ * Request to download an import's mapping file.
+ *
+ * @generated from message transcodely.v1.ExportImportMappingRequest
+ */
+export class ExportImportMappingRequest extends Message<ExportImportMappingRequest> {
+  /**
+   * ID of the import.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * App of the import. API-key callers may omit it or pass their own app.
+   *
+   * @generated from field: string app_id = 2;
+   */
+  appId = "";
+
+  /**
+   * File format. Default csv.
+   *
+   * @generated from field: transcodely.v1.ImportMappingFormat format = 3;
+   */
+  format = ImportMappingFormat.UNSPECIFIED;
+
+  constructor(data?: PartialMessage<ExportImportMappingRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ExportImportMappingRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "app_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "format", kind: "enum", T: proto3.getEnumType(ImportMappingFormat) },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportImportMappingRequest {
+    return new ExportImportMappingRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportImportMappingRequest {
+    return new ExportImportMappingRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportImportMappingRequest {
+    return new ExportImportMappingRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportImportMappingRequest | PlainMessage<ExportImportMappingRequest> | undefined, b: ExportImportMappingRequest | PlainMessage<ExportImportMappingRequest> | undefined): boolean {
+    return proto3.util.equals(ExportImportMappingRequest, a, b);
+  }
+}
+
+/**
+ * Response with an import's mapping file.
+ *
+ * @generated from message transcodely.v1.ExportImportMappingResponse
+ */
+export class ExportImportMappingResponse extends Message<ExportImportMappingResponse> {
+  /**
+   * "text/csv" or "application/json".
+   *
+   * @generated from field: string content_type = 1;
+   */
+  contentType = "";
+
+  /**
+   * Suggested file name, e.g. "imp_a1b2c3d4e5f6-mapping.csv".
+   *
+   * @generated from field: string filename = 2;
+   */
+  filename = "";
+
+  /**
+   * The file.
+   *
+   * @generated from field: bytes content = 3;
+   */
+  content = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<ExportImportMappingResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.ExportImportMappingResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "content_type", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "filename", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "content", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ExportImportMappingResponse {
+    return new ExportImportMappingResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ExportImportMappingResponse {
+    return new ExportImportMappingResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ExportImportMappingResponse {
+    return new ExportImportMappingResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ExportImportMappingResponse | PlainMessage<ExportImportMappingResponse> | undefined, b: ExportImportMappingResponse | PlainMessage<ExportImportMappingResponse> | undefined): boolean {
+    return proto3.util.equals(ExportImportMappingResponse, a, b);
   }
 }
 

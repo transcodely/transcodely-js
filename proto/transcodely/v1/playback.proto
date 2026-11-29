@@ -1,0 +1,270 @@
+// Protected playback: playback signing keys and playback tokens.
+// A playback token lets one viewer watch one video in the hosted player,
+// including a private video. See docs/features/protected-playback.md.
+syntax = "proto3";
+
+package transcodely.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// PlaybackSigningKeyService manages an app's playback signing keys: the
+// secrets that sign playback tokens. A customer's server can sign tokens
+// itself with a key (no network call), or mint them with
+// VideoService.CreatePlaybackToken.
+//
+// A playback token is a compact JWT signed with HS256, prefixed "ptk_":
+// "ptk_" + base64url(header) + "." + base64url(claims) + "." +
+// base64url(signature), base64url without padding. The header is
+// {"alg":"HS256","kid":"<key id>","typ":"JWT"}; alg must be HS256 and kid is
+// required. The HMAC key is the key's whole secret string, "pss_" prefix
+// included, as UTF-8 bytes. Claims: "vid" (video id, required), "exp" (expiry
+// in Unix seconds, required, at most 24 hours ahead), and optionally "sub"
+// (viewer id, 1 to 128 characters), "ovl" (overlay text, 1 to 80 characters),
+// "mr" (highest rendition: "480p", "720p", "1080p", "1440p" or "2160p") and
+// "cmp" (the server's completion threshold for the viewer's progress record,
+// a number from 0.1 to 1.0, default 0.9).
+// Pass it to the player page as the token query parameter:
+// https://play.transcodely.com/v/{video_id}?token=ptk_…
+//
+// Keys are app-scoped. Creating, rotating and deleting keys needs the owner
+// or admin role in the dashboard; API keys of the app may do all four.
+service PlaybackSigningKeyService {
+  // Create a playback signing key for an app. At most 5 keys that have not
+  // expired per app; a sixth is refused with failed_precondition and error
+  // code "playback_signing_key_limit_reached".
+  // WARNING: The secret is only returned in this response. Store it securely
+  // — it cannot be retrieved again.
+  rpc Create(CreatePlaybackSigningKeyRequest) returns (CreatePlaybackSigningKeyResponse);
+
+  // List an app's playback signing keys, newest first, expired ones
+  // included. Secrets are never returned; secret_hint shows the last four
+  // characters.
+  rpc List(ListPlaybackSigningKeysRequest) returns (ListPlaybackSigningKeysResponse);
+
+  // Rotate a key: creates a NEW key (new id, new secret) and makes the old
+  // one expire after expire_previous_in seconds, so tokens signed with it
+  // keep working while your servers switch over. Store both the new id and
+  // the new secret: the id goes in the token header's kid.
+  // Rotating with expire_previous_in 0 stops every token the old key signed
+  // from opening the player; this is how issued tokens are revoked (there is
+  // no per-token revocation). Revocation is checked when a player page loads:
+  // a page that is already open keeps playing until its stream URLs expire,
+  // the earlier of the token's exp and 6 hours after that page load.
+  // The key being rotated does not count against the 5-key limit for its own
+  // replacement. A key that was already rotated cannot be rotated again
+  // (failed_precondition, error code "playback_signing_key_already_rotated");
+  // rotate its replacement.
+  // WARNING: The new secret is only returned in this response.
+  rpc Rotate(RotatePlaybackSigningKeyRequest) returns (RotatePlaybackSigningKeyResponse);
+
+  // Delete a key: it expires now, and every token it signed stops opening the
+  // player. A page that is already open keeps playing until its stream URLs
+  // expire (the earlier of the token's exp and 6 hours after that page load).
+  // The key stays listed with status "expired".
+  rpc Delete(DeletePlaybackSigningKeyRequest) returns (DeletePlaybackSigningKeyResponse);
+}
+
+// A playback signing key. The secret itself is never part of this message.
+message PlaybackSigningKey {
+  // Key id (e.g., "psk_a1b2c3d4e5f6g7"). Goes in the token header's kid.
+  string id = 1;
+
+  // Always "playback_signing_key".
+  string object = 2;
+
+  // The app the key belongs to. Tokens it signs play only this app's videos.
+  string app_id = 3;
+
+  // Human-readable name (may be empty).
+  string name = 4;
+
+  // The last four characters of the secret, to tell keys apart.
+  string secret_hint = 5;
+
+  // "active" (no expiry), "expiring" (expires_at is in the future, after a
+  // rotation) or "expired" (tokens it signed no longer play).
+  string status = 6;
+
+  // When the key was created.
+  google.protobuf.Timestamp created_at = 7;
+
+  // When the key stops verifying tokens. Absent while the key is active.
+  optional google.protobuf.Timestamp expires_at = 8;
+
+  // When the key was rotated (replaced by a new key). Absent if it never was.
+  optional google.protobuf.Timestamp last_rotated_at = 9;
+
+  // The key this one replaced, when it was created by Rotate.
+  optional string rotated_from = 10;
+}
+
+// Request to create a playback signing key.
+message CreatePlaybackSigningKeyRequest {
+  // The app to create the key for. Optional with an API key (the key's own
+  // app); in the dashboard, defaults to the organization's app.
+  optional string app_id = 1 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^app_[a-zA-Z0-9_-]+$"
+  }];
+
+  // Optional name, up to 100 characters (e.g., "WordPress site").
+  optional string name = 2 [(buf.validate.field).string.max_len = 100];
+}
+
+// Response with the new key and its secret.
+message CreatePlaybackSigningKeyResponse {
+  // The new key.
+  PlaybackSigningKey key = 1;
+
+  // The secret ("pss_" + 43 characters). Shown only here.
+  string secret = 2;
+}
+
+// Request to list an app's playback signing keys.
+message ListPlaybackSigningKeysRequest {
+  // The app whose keys to list. Optional with an API key (the key's own app);
+  // in the dashboard, defaults to the organization's app.
+  optional string app_id = 1 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^app_[a-zA-Z0-9_-]+$"
+  }];
+}
+
+// Response listing playback signing keys.
+message ListPlaybackSigningKeysResponse {
+  // Newest first, at most 100.
+  repeated PlaybackSigningKey keys = 1;
+}
+
+// Request to rotate a playback signing key.
+message RotatePlaybackSigningKeyRequest {
+  // The key to rotate.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 32,
+      pattern: "^psk_[a-zA-Z0-9_-]+$"
+    }
+  ];
+
+  // Seconds the old key keeps verifying tokens, 0 to 604800 (7 days).
+  // Default 86400 (24 hours). 0 stops it immediately. A key that is already
+  // expiring never has its expiry pushed later.
+  optional int32 expire_previous_in = 2 [(buf.validate.field).int32 = {
+    gte: 0,
+    lte: 604800
+  }];
+
+  // Name for the new key. Defaults to the old key's name.
+  optional string name = 3 [(buf.validate.field).string.max_len = 100];
+}
+
+// Response with the new key, its secret, and the old key.
+message RotatePlaybackSigningKeyResponse {
+  // The new key.
+  PlaybackSigningKey key = 1;
+
+  // The new key's secret. Shown only here.
+  string secret = 2;
+
+  // The old key, now "expiring" (or "expired" with expire_previous_in 0).
+  PlaybackSigningKey previous = 3;
+}
+
+// Request to delete a playback signing key.
+message DeletePlaybackSigningKeyRequest {
+  // The key to delete.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 32,
+      pattern: "^psk_[a-zA-Z0-9_-]+$"
+    }
+  ];
+}
+
+// Response with the deleted key.
+message DeletePlaybackSigningKeyResponse {
+  // The key, now "expired".
+  PlaybackSigningKey key = 1;
+}
+
+// Request to mint a playback token (VideoService.CreatePlaybackToken).
+message CreatePlaybackTokenRequest {
+  // The video the token plays. Any visibility; the video must belong to the
+  // caller's app.
+  string video_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 32,
+      pattern: "^vid_[a-zA-Z0-9_-]+$"
+    }
+  ];
+
+  // Your own opaque identifier for the viewer (the token's "sub"), 1 to 128
+  // characters, no control characters. Not an email address or a name.
+  optional string viewer_id = 2 [(buf.validate.field).string = {
+    min_len: 1,
+    max_len: 128,
+    pattern: "^[^\\x00-\\x1F\\x7F-\\x9F]+$"
+  }];
+
+  // Token lifetime in seconds, 60 to 86400 (24 hours). Default 14400
+  // (4 hours). Playback that runs past the expiry stops: the stream URLs on
+  // the page expire with the token.
+  optional int32 expires_in = 3 [(buf.validate.field).int32 = {
+    gte: 60,
+    lte: 86400
+  }];
+
+  // Text the player draws over the video, semi-transparent and moving
+  // position every so often (the token's "ovl"), 1 to 80 characters, for
+  // example the viewer's email address. A visible deterrent against
+  // re-recording, which a determined person can remove: it is not forensic
+  // watermarking and not DRM.
+  optional string overlay_text = 4 [(buf.validate.field).string = {
+    min_len: 1,
+    max_len: 80
+  }];
+
+  // Highest rendition the player may select (the token's "mr"): "480p",
+  // "720p", "1080p", "1440p" or "2160p". Omit for no cap. Applied by the
+  // player when it picks renditions, not by the CDN, and only where the
+  // player drives HLS itself: no effect where the browser plays HLS natively
+  // (Safari, iOS). Compares a rendition's short side, so "1080p" keeps a
+  // portrait 1080x1920 rendition.
+  optional string max_resolution = 5 [(buf.validate.field).string = {
+    in: [
+      "480p",
+      "720p",
+      "1080p",
+      "1440p",
+      "2160p"
+    ]
+  }];
+
+  // Completion threshold for this viewer's progress record (the token's
+  // "cmp"): the share of the video the viewer must actually play before the
+  // record becomes completed and video.viewer.completed fires, 0.1 to 1.0.
+  // Default 0.9. The viewer cannot change it; the player URL's complete_at
+  // parameter only changes the browser's own completed event.
+  optional double complete_at = 6 [(buf.validate.field).double = {
+    gte: 0.1,
+    lte: 1.0
+  }];
+}
+
+// A minted playback token.
+message CreatePlaybackTokenResponse {
+  // The token ("ptk_…"). Not stored by Transcodely; it cannot be looked up
+  // or revoked on its own (rotate its signing key to revoke it).
+  string token = 1;
+
+  // When the token expires.
+  google.protobuf.Timestamp expires_at = 2;
+
+  // The hosted player page for the video with the token, ready to use as an
+  // iframe src: <player base>/v/{video_id}?token=ptk_…
+  string player_url = 3;
+}

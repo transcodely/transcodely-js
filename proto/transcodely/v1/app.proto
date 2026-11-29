@@ -273,6 +273,32 @@ message GetAppRequest {
 message GetAppResponse {
   // The requested app.
   App app = 1;
+
+  // What a new job or video on this app may ask for right now: the limits of
+  // the app's plan, or the free tier's while its organization has no usable
+  // payment method or an unpaid invoice. Resolved when this response is built, so it changes as
+  // soon as the account does. Returned by GetApp only. Absent when the limits
+  // could not be read.
+  optional AppEffectiveLimits effective_limits = 2;
+}
+
+// The job-shape limits in force for one app.
+message AppEffectiveLimits {
+  // The longest stretch of a source that one job may encode, in seconds.
+  // Absent when there is no limit.
+  optional int32 max_output_duration_seconds = 1;
+
+  // The quality tiers a job may use. Empty when every tier is allowed.
+  repeated QualityTier allowed_quality_tiers = 2;
+
+  // True when these are the free tier's limits because the organization has
+  // no usable payment method. A hosted video (VideoService upload or
+  // CreateFromUrl) longer than max_output_duration_seconds is then processed
+  // up to that length and carries Video.truncation; a JobService.CreateJob job
+  // that long is refused with output_duration_limit_exceeded. Adding a payment
+  // method lifts these limits. False otherwise, including for an organization
+  // limited for an unpaid invoice: there an over-long video is refused.
+  bool free_tier = 3;
 }
 
 // Request to update an app.
@@ -471,6 +497,33 @@ message HostingConfig {
       }
     }
   }];
+
+  // Sites allowed to embed this app's hosted player, up to 20 entries. Empty
+  // (the default) means any site may embed it.
+  //
+  // Each entry is a hostname ("example.com", "learn.example.co.uk"),
+  // optionally with a leading "*." for any subdomain ("*.example.com" does
+  // not include "example.com" itself; list both), optionally with a port
+  // ("localhost:8080"). No scheme, path or query. Entries are stored
+  // lowercased and de-duplicated; an invalid entry is refused with
+  // invalid_argument naming hosting_config.allowed_embed_domains[i].
+  //
+  // With a non-empty list, every player page and guide page of the app (all
+  // visibilities, with or without a playback token) is served with
+  // Content-Security-Policy: frame-ancestors listing these sites over https
+  // (and http for localhost and 127.0.0.1), so browsers refuse to show it
+  // framed anywhere else. A private video opened directly, not inside a
+  // frame, then shows "This video can only be watched on the site it belongs
+  // to" (status 403).
+  //
+  // On UpdateHostingConfig an empty list leaves the setting unchanged and a
+  // non-empty list replaces it; send clear_allowed_embed_domains to empty it.
+  repeated string allowed_embed_domains = 8 [(buf.validate.field).repeated = {
+    max_items: 20,
+    items: {
+      string: {max_len: 253}
+    }
+  }];
 }
 
 // Default transcoding settings when no preset is specified on upload.
@@ -504,6 +557,11 @@ message UpdateHostingConfigRequest {
 
   // Hosting configuration to merge.
   HostingConfig hosting_config = 2;
+
+  // Empty the app's allowed_embed_domains, so any site may embed its player
+  // again. Refused together with a non-empty
+  // hosting_config.allowed_embed_domains.
+  bool clear_allowed_embed_domains = 3;
 }
 
 // Response from updating hosting configuration.

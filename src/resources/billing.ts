@@ -6,6 +6,7 @@ import {
   type BillingProfile,
   type Budget,
   CreateBillingPortalSessionRequest,
+  type CreateBillingPortalSessionResponse,
   GetBillingProfileRequest,
   GetBudgetRequest,
   GetInvoiceRequest,
@@ -144,6 +145,13 @@ export class Billing {
    *
    * The session is single-use and expires; request a fresh one per visit rather
    * than storing the URL.
+   *
+   * An organization that has not completed billing setup gets a hosted
+   * checkout instead of a portal session, and this method then resolves to
+   * `undefined` at runtime. Use {@link Billing.createBillingSession}, which
+   * returns whichever of the two the API sent.
+   *
+   * @deprecated Use {@link Billing.createBillingSession}.
    */
   async createPortalSession(opts?: CallOptions): Promise<BillingPortalSession> {
     const res = await this.transport.unary(
@@ -153,6 +161,30 @@ export class Billing {
       opts,
     );
     return res.session!;
+  }
+
+  /**
+   * Start adding or managing a payment method. Returns the whole response,
+   * which carries exactly one of:
+   *
+   * - `session`: a portal session (the organization's billing setup is
+   *   complete). Mount the embedded payment-method form with its
+   *   `sessionToken`, or redirect the browser to its `url`.
+   * - `checkout`: a hosted checkout that saves a payment method and completes
+   *   billing setup in one step (setup is not complete yet). Redirect the
+   *   browser to its `url`. Nothing is charged at checkout.
+   *
+   * Safe to call repeatedly. Refused with code `billing_setup_unavailable`
+   * when billing setup cannot be completed right now; nothing is saved or
+   * charged then. Card details never touch this SDK.
+   */
+  createBillingSession(opts?: CallOptions): Promise<CreateBillingPortalSessionResponse> {
+    return this.transport.unary(
+      BillingService,
+      BillingService.methods.createBillingPortalSession,
+      new CreateBillingPortalSessionRequest({}),
+      opts,
+    );
   }
 
   /**

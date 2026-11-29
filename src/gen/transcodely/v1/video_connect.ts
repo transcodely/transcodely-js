@@ -9,6 +9,9 @@
 import { AbortMultipartUploadRequest, AbortMultipartUploadResponse, CompleteMultipartUploadRequest, CompleteMultipartUploadResponse, CompleteTextTrackUploadResponse, CompleteUploadRequest, CompleteUploadResponse, CreateFromUrlRequest, CreateFromUrlResponse, CreateMultipartUploadRequest, CreateMultipartUploadResponse, CreateTextTrackResponse, CreateUploadRequest, CreateUploadResponse, DeleteCaptionStyleRequest, DeleteCaptionStyleResponse, DeleteTextTrackResponse, DeleteVideoRequest, DeleteVideoResponse, GenerateHighlightsRequest, GenerateHighlightsResponse, GenerateInsightsRequest, GenerateInsightsResponse, GetFreeTrialRequest, GetFreeTrialResponse, GetSeoMarkupRequest, GetSeoMarkupResponse, GetStatsRequest, GetStatsResponse, GetUploadPartUrlsRequest, GetUploadPartUrlsResponse, GetUsageRequest, GetUsageResponse, GetVideoRequest, GetVideoResponse, ListTopVideosRequest, ListTopVideosResponse, ListVideosRequest, ListVideosResponse, RestyleCaptionsRequest, RestyleCaptionsResponse, SetDefaultCaptionStyleRequest, SetDefaultCaptionStyleResponse, TranslateCaptionsRequest, TranslateCaptionsResponse, UpdateVideoRequest, UpdateVideoResponse, WatchVideoRequest, WatchVideoResponse } from "./video_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 import { CompleteTextTrackUploadRequest, CreateTextTrackRequest, DeleteTextTrackRequest } from "./video_text_track_pb.js";
+import { CreatePlaybackTokenRequest, CreatePlaybackTokenResponse } from "./playback_pb.js";
+import { DeleteViewerDataRequest, DeleteViewerDataResponse, GetViewerProgressRequest, GetViewerProgressResponse, ListViewerProgressRequest, ListViewerProgressResponse } from "./viewer_progress_pb.js";
+import { CreateProgressExportRequest, CreateProgressExportResponse, GetProgressExportRequest, GetProgressExportResponse, SummarizeViewerProgressRequest, SummarizeViewerProgressResponse } from "./viewer_progress_report_pb.js";
 
 /**
  * VideoService manages hosted video assets with upload, playback, and usage tracking.
@@ -394,7 +397,7 @@ export const VideoService = {
     },
     /**
      * Makes another of a language's caption styles its default. The default
-     * style is the one players select for the language and the one labelled
+     * style is the one players select for the language and the one labeled
      * with the language name alone; the previous default stays available
      * under "<language> (<style>)". When the video streams as HLS, its master
      * playlist is rewritten so the language's default rendition plays the new
@@ -542,6 +545,112 @@ export const VideoService = {
       name: "DeleteTextTrack",
       I: DeleteTextTrackRequest,
       O: DeleteTextTrackResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Mint a playback token that lets one viewer watch this video in the
+     * hosted player, including a private video (see PlaybackSigningKeyService
+     * for the token format and how to sign one without this call). Signed with
+     * the app's newest active playback signing key; an app without one gets a
+     * key created first (its secret is never shown — rotate it to get one).
+     * Call it from your server, never from a browser.
+     *
+     * @generated from rpc transcodely.v1.VideoService.CreatePlaybackToken
+     */
+    createPlaybackToken: {
+      name: "CreatePlaybackToken",
+      I: CreatePlaybackTokenRequest,
+      O: CreatePlaybackTokenResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * One viewer's progress through one video in the hosted player: position,
+     * seconds actually played, share played and completion. Recorded only for
+     * player pages opened with a playback token that carries a viewer id
+     * ("sub"). not_found when nothing has been recorded yet.
+     *
+     * @generated from rpc transcodely.v1.VideoService.GetViewerProgress
+     */
+    getViewerProgress: {
+      name: "GetViewerProgress",
+      I: GetViewerProgressRequest,
+      O: GetViewerProgressResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Progress records in the app, most recently updated first: one viewer's
+     * (viewer_id), every viewer's of one video (video_id), or every viewer's
+     * of the videos carrying a tag (tag). Exactly one of the three is
+     * required; completed and updated_after narrow the list.
+     *
+     * @generated from rpc transcodely.v1.VideoService.ListViewerProgress
+     */
+    listViewerProgress: {
+      name: "ListViewerProgress",
+      I: ListViewerProgressRequest,
+      O: ListViewerProgressResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Delete every progress record of one viewer in the app, for an erasure
+     * request. Returns how many records were deleted (0 is not an error).
+     * Works for a suspended app too. It also withdraws every ready progress
+     * export of the app that covers one of the viewer's videos or a video
+     * that has been deleted (the export becomes expired and its file is
+     * deleted), and exports still being built are built again without the
+     * viewer. A player page still open with a valid playback token can record
+     * the viewer again until that token expires. A file you downloaded earlier is
+     * yours to delete. Webhook events already sent (video.viewer.completed
+     * carries the viewer id) stay in your endpoint's hands and in
+     * Transcodely's webhook event history until that history's retention
+     * removes them.
+     *
+     * @generated from rpc transcodely.v1.VideoService.DeleteViewerData
+     */
+    deleteViewerData: {
+      name: "DeleteViewerData",
+      I: DeleteViewerDataRequest,
+      O: DeleteViewerDataResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * A progress roll-up across the videos carrying a tag (a course), or an
+     * explicit list of up to 200 videos: viewers and completions per video,
+     * the mean share played, and how many viewers completed every video.
+     * Progress counts what was played; it does not measure attention.
+     *
+     * @generated from rpc transcodely.v1.VideoService.SummarizeViewerProgress
+     */
+    summarizeViewerProgress: {
+      name: "SummarizeViewerProgress",
+      I: SummarizeViewerProgressRequest,
+      O: SummarizeViewerProgressResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Start a CSV export of the progress records of one video, or of the
+     * videos carrying a tag. The file is built in the background: poll
+     * GetProgressExport until status is "ready", then download it from
+     * download_url. At most 5 exports per app per hour.
+     *
+     * @generated from rpc transcodely.v1.VideoService.CreateProgressExport
+     */
+    createProgressExport: {
+      name: "CreateProgressExport",
+      I: CreateProgressExportRequest,
+      O: CreateProgressExportResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * One progress export. While it is ready, the response carries a
+     * download link valid for one hour, made fresh on every call.
+     *
+     * @generated from rpc transcodely.v1.VideoService.GetProgressExport
+     */
+    getProgressExport: {
+      name: "GetProgressExport",
+      I: GetProgressExportRequest,
+      O: GetProgressExportResponse,
       kind: MethodKind.Unary,
     },
   }

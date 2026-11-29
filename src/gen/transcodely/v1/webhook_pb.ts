@@ -52,9 +52,10 @@ export class WebhookEndpoint extends Message<WebhookEndpoint> {
    * "output.failed", "output.progress", "video.uploaded", "video.ready",
    * "video.failed", "video.deleted", "video.source_scheduled_for_deletion",
    * "video.insights.ready", "video.insights.failed",
-   * "video.highlights.ready", "video.highlights.failed", "app.created",
-   * "app.updated", "app.spend_limit_warning",
-   * "app.spend_limit_exceeded", "import.completed", "import.paused", or "*".
+   * "video.highlights.ready", "video.highlights.failed",
+   * "video.viewer.completed", "app.created", "app.updated",
+   * "app.spend_limit_warning", "app.spend_limit_exceeded", "import.completed",
+   * "import.paused", or "*".
    * Keep in sync with domain.WebhookEventTypes() ("job.updated" does not exist).
    *
    * @generated from field: repeated string enabled_events = 5;

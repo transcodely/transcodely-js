@@ -130,7 +130,11 @@ export class Transport {
     }
     const url = `${this.baseUrl}/${service.typeName}/${method.name}`;
     const body = serialize(request, method.I);
-    const isWrite = !method.name.startsWith("Get") && !method.name.startsWith("List") && method.name !== "Watch";
+    const isWrite =
+      !method.name.startsWith("Get") &&
+      !method.name.startsWith("List") &&
+      method.name !== "Watch" &&
+      !READ_ONLY_METHODS.has(`${service.typeName}/${method.name}`);
     const idempotencyKey = isWrite ? opts.idempotencyKey ?? uuidv4() : undefined;
 
     return this.withRetry(service.typeName, method.name, opts, async (attempt) => {
@@ -329,6 +333,22 @@ export class Transport {
     throw lastError;
   }
 }
+
+/**
+ * Calls whose names do not start with Get or List but that are safe to
+ * repeat: reads, and CreatePlaybackToken (it stores nothing; a repeat just
+ * mints another token). They carry no Idempotency-Key: the API gates every
+ * keyed call that is not a Get/List read, so a retry after a lost response
+ * would come back as an `already_exists` replay instead of the answer, and
+ * the API would keep the response (for CreatePlaybackToken, a live token) in
+ * its idempotency records.
+ */
+const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
+  "transcodely.v1.VideoService/CreatePlaybackToken",
+  "transcodely.v1.VideoService/SummarizeViewerProgress",
+  "transcodely.v1.ImportService/Preview",
+  "transcodely.v1.ImportService/ExportMapping",
+]);
 
 function isRetryable(err: unknown): boolean {
   if (!(err instanceof TranscodelyError)) return false;

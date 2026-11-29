@@ -31,7 +31,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AddImportItemsRequest, AddImportItemsResponse, CancelImportRequest, CancelImportResponse, CreateImportRequest, CreateImportResponse, GetImportRequest, GetImportResponse, ListImportItemsRequest, ListImportItemsResponse, ListImportsRequest, ListImportsResponse, PauseImportRequest, PauseImportResponse, ResumeImportRequest, ResumeImportResponse, StartImportRequest, StartImportResponse, UpdateImportRequest, UpdateImportResponse } from "./import_pb.js";
+import { AddImportItemsRequest, AddImportItemsResponse, CancelImportRequest, CancelImportResponse, CreateImportRequest, CreateImportResponse, ExportImportMappingRequest, ExportImportMappingResponse, GetImportRequest, GetImportResponse, ListImportItemsRequest, ListImportItemsResponse, ListImportsRequest, ListImportsResponse, PauseImportRequest, PauseImportResponse, PreviewImportRequest, PreviewImportResponse, ResumeImportRequest, ResumeImportResponse, StartImportRequest, StartImportResponse, UpdateImportRequest, UpdateImportResponse, UpdateImportSourceCredentialsRequest, UpdateImportSourceCredentialsResponse } from "./import_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -52,6 +52,13 @@ export const ImportService = {
      * `invalid_argument`, error code `invalid_input_url`, naming the item. URLs
      * are not fetched at this point; an unreachable URL fails its item later.
      *
+     * For a source library (`vimeo`), pass no items: the library is read now,
+     * and every importable video in the selected folders becomes an item with
+     * its title, description, tags (plus `folder:<name>`), duration and
+     * visibility, and external_id `vimeo:<id>`. Videos that cannot be imported
+     * are listed in the mapping file. Download links are fetched from the
+     * source just before each item is dispatched, never stored.
+     *
      * @generated from rpc transcodely.v1.ImportService.Create
      */
     create: {
@@ -61,8 +68,8 @@ export const ImportService = {
       kind: MethodKind.Unary,
     },
     /**
-     * Append items (1 to 1,000 per call) to a `draft` import, up to 10,000 items
-     * per import. Refused with `failed_precondition`, error code
+     * Append items (1 to 1,000 per call) to a `draft` `urls` import, up to
+     * 10,000 items per import. A source-library import takes no added items. Refused with `failed_precondition`, error code
      * `import_invalid_state`, once the import has been started or canceled.
      * Returns the import with its recomputed quote.
      *
@@ -176,6 +183,55 @@ export const ImportService = {
       name: "ListItems",
       I: ListImportItemsRequest,
       O: ListImportItemsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Read a source library and say what an import of it would bring in and
+     * cost, without creating anything. For a `vimeo` source: the account's
+     * folders and videos, which videos can be imported and, for the rest, why
+     * not, and the quote for the importable videos in the selected folders.
+     * Refused with `invalid_argument`, error code
+     * `import_source_credentials_invalid`, when the source rejects the
+     * credential, and with `unavailable` (`import_source_rate_limited` or
+     * `import_source_unavailable`) when it cannot be read right now; retry
+     * later. Not available for a `urls` source.
+     *
+     * @generated from rpc transcodely.v1.ImportService.Preview
+     */
+    preview: {
+      name: "Preview",
+      I: PreviewImportRequest,
+      O: PreviewImportResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Replace an import's source credential (for example a new Vimeo access
+     * token), on a `draft`, `running` or `paused` import. The credential is
+     * checked against the source first. An import paused with pause_reason
+     * `source_credentials_invalid` or `source_credentials_expired` resumes.
+     * The new credential is kept for 7 days.
+     *
+     * @generated from rpc transcodely.v1.ImportService.UpdateSourceCredentials
+     */
+    updateSourceCredentials: {
+      name: "UpdateSourceCredentials",
+      I: UpdateImportSourceCredentialsRequest,
+      O: UpdateImportSourceCredentialsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Download the mapping of an import's source videos to the videos created
+     * from them, as CSV or JSON: source id and URL, Transcodely video id,
+     * player URL and embed code, status, which source file was used, and the
+     * source's embed privacy. Source videos that could not be imported are
+     * listed too, with the reason. Use it to swap embeds on your site.
+     *
+     * @generated from rpc transcodely.v1.ImportService.ExportMapping
+     */
+    exportMapping: {
+      name: "ExportMapping",
+      I: ExportImportMappingRequest,
+      O: ExportImportMappingResponse,
       kind: MethodKind.Unary,
     },
   }

@@ -1,0 +1,241 @@
+// Course-owner views of viewer progress: a roll-up across a set of videos
+// and a CSV export. See docs/features/viewer-progress.md.
+//
+// What the numbers mean: a progress record says how much of a video was
+// PLAYED in the hosted player. The server bounds how fast that can grow
+// (2.5 times the real time since the viewer's last report for that video or
+// since the page loaded, whichever is later),
+// which stops skipping to the end and scripted forgery at speed. It limits
+// speed, not attention: it cannot tell whether anybody was looking at the
+// screen.
+syntax = "proto3";
+
+package transcodely.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// =============================================================================
+// Summary
+// =============================================================================
+
+// Request for a progress roll-up across a set of videos: every video in the
+// app carrying a tag (a course), or an explicit list. Exactly one of tag and
+// video_ids is required.
+message SummarizeViewerProgressRequest {
+  // A video tag: every video in the app carrying it, at most 200 videos. A
+  // tag on more than 200 videos is refused; a tag on none gives an empty
+  // summary.
+  optional string tag = 1 [(buf.validate.field).string = {
+    min_len: 1,
+    max_len: 256
+  }];
+
+  // Video ids, 1 to 200, each belonging to the app. Duplicates count once.
+  repeated string video_ids = 2 [(buf.validate.field).repeated = {
+    max_items: 200,
+    items: {
+      string: {
+        max_len: 32,
+        pattern: "^vid_[a-zA-Z0-9_-]+$"
+      }
+    }
+  }];
+
+  // The app. Optional with an API key (the key's own app); in the
+  // dashboard, defaults to the organization's app.
+  optional string app_id = 3 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^app_[a-zA-Z0-9_-]+$"
+  }];
+}
+
+// The roll-up.
+message SummarizeViewerProgressResponse {
+  // The summary.
+  ViewerProgressSummary summary = 1;
+}
+
+// Progress across a set of videos. A viewer is anyone with a progress record
+// for at least one of the videos.
+message ViewerProgressSummary {
+  // Always "viewer_progress_summary".
+  string object = 1;
+
+  // How many videos the summary covers.
+  int32 video_count = 2;
+
+  // How many distinct viewers have a record for at least one of the videos.
+  int32 viewer_count = 3;
+
+  // One entry per video: for a tag, oldest video first (upload order); for
+  // video_ids, in the order given.
+  repeated VideoProgressSummary videos = 4;
+
+  // How many viewers have completed every one of the videos. 0 when the
+  // summary covers no videos.
+  int32 viewers_completed_all = 5;
+}
+
+// Progress on one video of a summary.
+message VideoProgressSummary {
+  // The video.
+  string video_id = 1;
+
+  // The video's title. Empty when it has none.
+  string title = 2;
+
+  // How many viewers have a record for this video.
+  int32 viewers = 3;
+
+  // How many of those records are completed.
+  int32 completed = 4;
+
+  // The mean share of the video played, 0 to 1, over the viewers with a
+  // record. Absent when the video has no viewers.
+  optional double average_percent_played = 5;
+}
+
+// =============================================================================
+// Export
+// =============================================================================
+
+// Where an export is.
+enum ProgressExportStatus {
+  PROGRESS_EXPORT_STATUS_UNSPECIFIED = 0;
+  // Accepted, the file is being built.
+  PROGRESS_EXPORT_STATUS_PENDING = 1;
+  // The file is built; GetProgressExport returns a download_url.
+  PROGRESS_EXPORT_STATUS_READY = 2;
+  // The file could not be built; see failure_code and failure_message.
+  PROGRESS_EXPORT_STATUS_FAILED = 3;
+  // The file is no longer available (no download link is made): 7 days
+  // after it was built, or earlier when DeleteViewerData erased a viewer
+  // it may hold, or when one of its videos was deleted. The file itself is
+  // deleted from storage shortly after.
+  PROGRESS_EXPORT_STATUS_EXPIRED = 4;
+}
+
+// A CSV file of progress records, built in the background. The file holds
+// the records as they were at one moment (a snapshot), one row per record,
+// UTF-8 with a byte-order mark, columns in this fixed order:
+//
+//   viewer_id,video_id,video_title,position_seconds,played_seconds,
+//   duration_seconds,percent_played,complete_threshold,completed,
+//   completed_at,updated_at
+//
+// played_seconds and percent_played are the record's fields of the same
+// names. Text cells that begin with "=", "+", "-", "@" (or their
+// full-width forms), a tab, a carriage return or a line feed are prefixed
+// with a single quote so a spreadsheet does not run them as formulas. A
+// number that is not finite is an empty cell. The file contains viewer ids, which are your
+// identifiers for people: it is reachable only through a download link from
+// GetProgressExport, valid for one hour, and deleted 7 days after it was
+// built.
+message ProgressExport {
+  // Export id (e.g., "pex_a1b2c3d4e5f6g7").
+  string id = 1;
+
+  // Always "progress_export".
+  string object = 2;
+
+  // The app.
+  string app_id = 3;
+
+  // "pending", "ready", "failed" or "expired".
+  ProgressExportStatus status = 4;
+
+  // The video exported, when the export was created with video_id.
+  optional string video_id = 5;
+
+  // The tag exported, when the export was created with tag.
+  optional string tag = 6;
+
+  // Only records updated after this moment, when the export was created
+  // with updated_after.
+  optional google.protobuf.Timestamp updated_after = 7;
+
+  // How many records the file holds. Absent until ready.
+  optional int64 row_count = 8;
+
+  // A link to download the file, valid until download_url_expires_at (one
+  // hour). A new link is made on every GetProgressExport call while the
+  // export is ready. Absent otherwise. Treat it like a password: anyone
+  // holding it can download the file until it expires.
+  optional string download_url = 9;
+
+  // When download_url stops working.
+  optional google.protobuf.Timestamp download_url_expires_at = 10;
+
+  // When the file is deleted and the export becomes expired: 7 days after
+  // it was built. Absent until ready.
+  optional google.protobuf.Timestamp expires_at = 11;
+
+  // Why the export failed: "export_too_large" (more than 1,000,000 records,
+  // or a tag that came to cover more than 200 videos before the file was
+  // built; narrow it with updated_after or export one video at a time),
+  // "hosting_not_enabled" (the app has no managed storage to hold the file)
+  // or "internal_error" (create a new export). Absent unless failed.
+  optional string failure_code = 12;
+
+  // A sentence explaining failure_code. Absent unless failed.
+  optional string failure_message = 13;
+
+  // When the export was requested.
+  google.protobuf.Timestamp created_at = 14;
+
+  // When the file was built, or the export failed. Absent while pending.
+  optional google.protobuf.Timestamp completed_at = 15;
+}
+
+// Request to export progress records to CSV: every viewer's record for one
+// video, or for every video in the app carrying a tag (at most 200 videos).
+// Exactly one of video_id and tag is required. At most 5 exports per app per
+// hour.
+message CreateProgressExportRequest {
+  // A video id in the app.
+  optional string video_id = 1 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^vid_[a-zA-Z0-9_-]+$"
+  }];
+
+  // A video tag.
+  optional string tag = 2 [(buf.validate.field).string = {
+    min_len: 1,
+    max_len: 256
+  }];
+
+  // Only records updated after this moment.
+  optional google.protobuf.Timestamp updated_after = 3;
+
+  // The app. Optional with an API key (the key's own app); in the
+  // dashboard, defaults to the organization's app.
+  optional string app_id = 4 [(buf.validate.field).string = {
+    max_len: 32,
+    pattern: "^app_[a-zA-Z0-9_-]+$"
+  }];
+}
+
+// The new export, status pending.
+message CreateProgressExportResponse {
+  // The export.
+  ProgressExport export = 1;
+}
+
+// Request for one export.
+message GetProgressExportRequest {
+  // Export id.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 32,
+      pattern: "^pex_[a-zA-Z0-9_-]+$"
+    }
+  ];
+}
+
+// One export.
+message GetProgressExportResponse {
+  // The export. download_url is set while it is ready.
+  ProgressExport export = 1;
+}

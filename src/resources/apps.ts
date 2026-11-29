@@ -3,6 +3,7 @@ import type { PartialMessage } from "@bufbuild/protobuf";
 import { AppService } from "../gen/transcodely/v1/app_connect.js";
 import {
   type App,
+  type AppEffectiveLimits,
   ArchiveAppRequest,
   CreateAppRequest,
   EnableHostingRequest,
@@ -42,6 +43,25 @@ export class Apps {
       opts,
     );
     return res.app!;
+  }
+
+  /**
+   * What a new job or video on this app may ask for right now: the longest
+   * stretch of a source one job may encode (`maxOutputDurationSeconds`), the
+   * quality tiers allowed, and whether these are the free tier's limits
+   * (`freeTier`). Resolved when the request is answered, so it changes as
+   * soon as the account does. Reads `effective_limits` from `AppService.Get`
+   * (which {@link Apps.get} does not return); `undefined` when the API could
+   * not read the limits.
+   */
+  async getEffectiveLimits(id: string, opts?: CallOptions): Promise<AppEffectiveLimits | undefined> {
+    const res = await this.transport.unary(
+      AppService,
+      AppService.methods.get,
+      new GetAppRequest({ id }),
+      opts,
+    );
+    return res.effectiveLimits;
   }
 
   async update(req: PartialMessage<UpdateAppRequest>, opts?: CallOptions): Promise<App> {
@@ -92,6 +112,14 @@ export class Apps {
     );
   }
 
+  /**
+   * Merge hosting settings into the app. Includes the sites allowed to embed
+   * the app's hosted player, `hostingConfig.allowedEmbedDomains` (up to 20
+   * hostnames, `*.example.com` for subdomains): a non-empty list replaces the
+   * stored one, an empty list leaves it unchanged, and
+   * `clearAllowedEmbedDomains: true` empties it so any site may embed the
+   * player again.
+   */
   updateHostingConfig(req: PartialMessage<UpdateHostingConfigRequest>, opts?: CallOptions) {
     return this.transport.unary(
       AppService,

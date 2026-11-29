@@ -15,6 +15,7 @@ import { Jobs } from "./resources/jobs.js";
 import { Memberships } from "./resources/memberships.js";
 import { Organizations } from "./resources/organizations.js";
 import { Origins } from "./resources/origins.js";
+import { PlaybackSigningKeys } from "./resources/playback-signing-keys.js";
 import { Presets } from "./resources/presets.js";
 import { Uploads } from "./resources/uploads.js";
 import { Users } from "./resources/users.js";
@@ -46,6 +47,7 @@ export class Transcodely {
   private _webhookEndpoints: WebhookEndpoints | undefined;
   private _events: Events | undefined;
   private _billing: Billing | undefined;
+  private _playbackSigningKeys: PlaybackSigningKeys | undefined;
 
   constructor(config: TranscodelyConfig) {
     this.transport = new Transport(config);
@@ -89,6 +91,14 @@ export class Transcodely {
    */
   get imports(): Imports {
     return (this._imports ??= new Imports(this.transport));
+  }
+  /**
+   * Playback signing keys: the secrets that sign playback tokens for the
+   * hosted player. A key's secret is shown once, at create or rotate. See
+   * {@link PlaybackSigningKeys}.
+   */
+  get playbackSigningKeys(): PlaybackSigningKeys {
+    return (this._playbackSigningKeys ??= new PlaybackSigningKeys(this.transport));
   }
   get apps(): Apps {
     return (this._apps ??= new Apps(this.transport));

@@ -21,6 +21,7 @@ import {
   TranscriptInsights,
 } from "../../src/gen/transcodely/v1/subtitles_pb.js";
 import { Video, VideoHighlightStatus } from "../../src/gen/transcodely/v1/video_pb.js";
+import { ViewerProgress } from "../../src/gen/transcodely/v1/viewer_progress_pb.js";
 import { constructEvent } from "../../src/webhooks/construct-event.js";
 
 const SECRET = "whsec_test_12345678901234567890abcdef";
@@ -66,6 +67,43 @@ function header(body: string, ts = TS, secret = SECRET): string {
 }
 
 describe("constructEvent — happy paths", () => {
+  it("decodes video.viewer.completed with ViewerProgress data, not a Video", () => {
+    // The player contract §7 payload.
+    const body = envelope({
+      type: "video.viewer.completed",
+      data: {
+        id: "vpg_a1b2c3d4e5f6g7",
+        object: "viewer_progress",
+        app_id: "app_test_demo",
+        video_id: "vid_a1b2c3d4e5f6g7",
+        viewer_id: "user_8841",
+        position_seconds: 598.0,
+        played_seconds: 553,
+        duration_seconds: 613.0,
+        percent_played: 0.902,
+        complete_threshold: 0.9,
+        completed: true,
+        completed_at: "2026-12-01T10:12:44Z",
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:12:44Z",
+      },
+      request: { id: null, idempotency_key: null },
+    });
+    const event = constructEvent(body, header(body), SECRET, { now: NOW });
+    expect(event.type).toBe("video.viewer.completed");
+    expect(event.data).toBeInstanceOf(ViewerProgress);
+    expect(event.data).not.toBeInstanceOf(Video);
+    const p = event.data as ViewerProgress;
+    expect(p.viewerId).toBe("user_8841");
+    expect(p.videoId).toBe("vid_a1b2c3d4e5f6g7");
+    expect(p.playedSeconds).toBe(553);
+    expect(p.percentPlayed).toBe(0.902);
+    expect(p.completeThreshold).toBe(0.9);
+    expect(p.completed).toBe(true);
+    expect(p.completedAt?.toDate().toISOString()).toBe("2026-12-01T10:12:44.000Z");
+    expect(event.request).toEqual({ id: null, idempotencyKey: null });
+  });
+
   it("decodes a job.succeeded event with Job data", () => {
     const body = envelope({ type: "job.succeeded" });
     const event = constructEvent(body, header(body), SECRET, { now: NOW });

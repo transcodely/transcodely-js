@@ -43,10 +43,17 @@ service ImportService {
   // points at a private or internal address, fails the whole request with
   // `invalid_argument`, error code `invalid_input_url`, naming the item. URLs
   // are not fetched at this point; an unreachable URL fails its item later.
+  //
+  // For a source library (`vimeo`), pass no items: the library is read now,
+  // and every importable video in the selected folders becomes an item with
+  // its title, description, tags (plus `folder:<name>`), duration and
+  // visibility, and external_id `vimeo:<id>`. Videos that cannot be imported
+  // are listed in the mapping file. Download links are fetched from the
+  // source just before each item is dispatched, never stored.
   rpc Create(CreateImportRequest) returns (CreateImportResponse);
 
-  // Append items (1 to 1,000 per call) to a `draft` import, up to 10,000 items
-  // per import. Refused with `failed_precondition`, error code
+  // Append items (1 to 1,000 per call) to a `draft` `urls` import, up to
+  // 10,000 items per import. A source-library import takes no added items. Refused with `failed_precondition`, error code
   // `import_invalid_state`, once the import has been started or canceled.
   // Returns the import with its recomputed quote.
   rpc AddItems(AddImportItemsRequest) returns (AddImportItemsResponse);
@@ -90,6 +97,31 @@ service ImportService {
   // status. Each item carries the video it created (video_id), and failed
   // items carry the standard error code and message.
   rpc ListItems(ListImportItemsRequest) returns (ListImportItemsResponse);
+
+  // Read a source library and say what an import of it would bring in and
+  // cost, without creating anything. For a `vimeo` source: the account's
+  // folders and videos, which videos can be imported and, for the rest, why
+  // not, and the quote for the importable videos in the selected folders.
+  // Refused with `invalid_argument`, error code
+  // `import_source_credentials_invalid`, when the source rejects the
+  // credential, and with `unavailable` (`import_source_rate_limited` or
+  // `import_source_unavailable`) when it cannot be read right now; retry
+  // later. Not available for a `urls` source.
+  rpc Preview(PreviewImportRequest) returns (PreviewImportResponse);
+
+  // Replace an import's source credential (for example a new Vimeo access
+  // token), on a `draft`, `running` or `paused` import. The credential is
+  // checked against the source first. An import paused with pause_reason
+  // `source_credentials_invalid` or `source_credentials_expired` resumes.
+  // The new credential is kept for 7 days.
+  rpc UpdateSourceCredentials(UpdateImportSourceCredentialsRequest) returns (UpdateImportSourceCredentialsResponse);
+
+  // Download the mapping of an import's source videos to the videos created
+  // from them, as CSV or JSON: source id and URL, Transcodely video id,
+  // player URL and embed code, status, which source file was used, and the
+  // source's embed privacy. Source videos that could not be imported are
+  // listed too, with the reason. Use it to swap embeds on your site.
+  rpc ExportMapping(ExportImportMappingRequest) returns (ExportImportMappingResponse);
 }
 
 // =============================================================================
@@ -146,6 +178,16 @@ enum ImportPauseReason {
 
   // Paused with Pause.
   IMPORT_PAUSE_REASON_MANUAL = 5;
+
+  // The source (e.g. Vimeo) rejected the import's credential: it was revoked
+  // or lacks a required scope. Give a new one with UpdateSourceCredentials,
+  // which resumes the import.
+  IMPORT_PAUSE_REASON_SOURCE_CREDENTIALS_INVALID = 6;
+
+  // The import's source credential was deleted because it was given more
+  // than 7 days ago. Give a new one with UpdateSourceCredentials, which
+  // resumes the import.
+  IMPORT_PAUSE_REASON_SOURCE_CREDENTIALS_EXPIRED = 7;
 }
 
 // State of one import item.
@@ -181,6 +223,32 @@ enum ImportSourceType {
 
   // A list of source URLs submitted in the request.
   IMPORT_SOURCE_TYPE_URLS = 1;
+
+  // A Vimeo library, read with a Vimeo personal access token. Not available
+  // yet: until it has been run against a live Vimeo account, every request
+  // with this source (Preview, Create, Start, Resume, UpdateSourceCredentials)
+  // is refused with `invalid_argument`, error code `parameter_unsupported`,
+  // "Vimeo import is not available yet.", before anything is stored or Vimeo
+  // is called.
+  IMPORT_SOURCE_TYPE_VIMEO = 2;
+}
+
+// Why a video in a source library cannot be imported.
+enum ImportSourceSkipReason {
+  IMPORT_SOURCE_SKIP_REASON_UNSPECIFIED = 0;
+
+  // The source offered no file to download. On Vimeo: the account's plan
+  // does not allow downloads through the API, or the token lacks the
+  // video_files scope.
+  IMPORT_SOURCE_SKIP_REASON_NO_DOWNLOAD_ACCESS = 1;
+
+  // The video belongs to another account on the source; only its owner's
+  // credential can download it.
+  IMPORT_SOURCE_SKIP_REASON_NOT_OWNER = 2;
+
+  // The video has nothing to import right now: still processing on the
+  // source, failed there, over the source account's quota, or a live event.
+  IMPORT_SOURCE_SKIP_REASON_SOURCE_UNAVAILABLE = 3;
 }
 
 // =============================================================================
@@ -189,10 +257,61 @@ enum ImportSourceType {
 
 // Where an import's items come from.
 message ImportSource {
-  // Source type. Only `urls` is supported.
+  // Source type: `urls` (items submitted in the request) or `vimeo` (items
+  // read from a Vimeo library).
   ImportSourceType type = 1 [
     (buf.validate.field).enum = {defined_only: true, not_in: [0]}
   ];
+
+  // The Vimeo library to import. Required when type is `vimeo`, refused
+  // otherwise.
+  VimeoImportSource vimeo = 2;
+}
+
+// A Vimeo library as an import source. Beta.
+message VimeoImportSource {
+  // A Vimeo personal access token for the account that owns the videos, with
+  // the `public`, `private` and `video_files` scopes. Write-only: accepted on
+  // Create, Preview and UpdateSourceCredentials and never returned. Stored
+  // encrypted, and deleted when the import completes or is canceled, and 7
+  // days after it was given in any case.
+  string access_token = 1 [(buf.validate.field).string.max_len = 512];
+
+  // Vimeo folder ids to import, each with everything below it. Empty: the
+  // whole library.
+  repeated string folder_ids = 2 [
+    (buf.validate.field).repeated = {
+      max_items: 500,
+      items: {string: {pattern: "^[0-9]{1,20}$"}}
+    }
+  ];
+
+  // Attach the videos' Vimeo caption and subtitle tracks to the created
+  // videos once they are ready. Default true. A track the video cannot take
+  // (for example in a language we do not support) becomes a warning on its
+  // item, never a failure.
+  optional bool include_text_tracks = 3;
+
+  // Visibility of the created videos per Vimeo privacy setting (the video's
+  // privacy.view value: anybody, unlisted, disable, embed_only, nobody,
+  // password, contacts, users, ...), overriding the default mapping: anybody
+  // -> public; unlisted, disable ("hide from Vimeo") and embed_only ->
+  // unlisted; everything else -> private. Values: public, unlisted, private.
+  map<string, string> visibility_mapping = 4 [
+    (buf.validate.field).map = {
+      max_pairs: 20,
+      keys: {string: {pattern: "^[a-z_]{1,32}$"}},
+      values: {string: {in: ["public", "unlisted", "private"]}}
+    }
+  ];
+
+  // Output only: whether the import still holds a token. False once the
+  // import has completed or been canceled, or 7 days after the token was
+  // given.
+  bool access_token_set = 5;
+
+  // Output only: the Vimeo account the token belongs to.
+  string account_name = 6;
 }
 
 // Settings applied to every item of an import unless the item overrides them.
@@ -510,6 +629,38 @@ message ImportItem {
 
   // When the item last changed.
   google.protobuf.Timestamp updated_at = 20;
+
+  // The source's id of the video (e.g. the Vimeo video id). Empty for a
+  // `urls` import.
+  string source_id = 21;
+
+  // Which file of the source video was imported. Present once the item has
+  // been dispatched from a source library.
+  ImportSourceFile source_file = 22;
+
+  // Number of the source video's caption and subtitle tracks attached to the
+  // created video.
+  int32 text_tracks_attached = 23;
+}
+
+// A file of a source video.
+message ImportSourceFile {
+  // The source's label for the file: "source" for the original upload, else
+  // a rendition label such as "hd" or "sd".
+  string quality = 1;
+
+  // True for the original uploaded file. False means the import encodes a
+  // rendition the source made, not your original.
+  bool is_original = 2;
+
+  // Frame width in pixels, when the source said.
+  int32 width = 3;
+
+  // Frame height in pixels, when the source said.
+  int32 height = 4;
+
+  // File size in bytes, when the source said.
+  int64 size_bytes = 5;
 }
 
 // =============================================================================
@@ -518,6 +669,19 @@ message ImportItem {
 
 // Request to create an import.
 message CreateImportRequest {
+  // A urls import needs 1 to 1,000 items; a source library (vimeo) reads its
+  // items from the library and takes none.
+  option (buf.validate.message).cel = {
+    id: "create_import.items.min_items"
+    message: "items must hold 1 to 1,000 items for a urls import"
+    expression: "this.source.type == 2 || size(this.items) >= 1"
+  };
+  option (buf.validate.message).cel = {
+    id: "create_import.items_for_library"
+    message: "items must be empty for a vimeo import: its items are read from the Vimeo library"
+    expression: "this.source.type != 2 || size(this.items) == 0"
+  };
+
   // App to import into. API-key callers may omit it (their key's app is used)
   // or pass their own app; a different app is rejected with PermissionDenied.
   // Portal/JWT callers pass it to import into a specific app in their org;
@@ -527,16 +691,19 @@ message CreateImportRequest {
     (buf.validate.field).string.pattern = "^app_[a-zA-Z0-9_-]+$"
   ];
 
-  // Where the items come from: {"type": "urls"}.
+  // Where the items come from: {"type": "urls"}, or {"type": "vimeo",
+  // "vimeo": {"access_token": "..."}}.
   ImportSource source = 2 [(buf.validate.field).required = true];
 
   // Settings for every item. Omitted: visibility from the app's default,
   // the app's default hosted ladder, no captions, no tags.
   ImportDefaults defaults = 3;
 
-  // The first batch of items, 1 to 1,000. Append more with AddItems.
+  // The first batch of items, 1 to 1,000, for a `urls` import. Append more
+  // with AddItems. Must be empty for a source library (`vimeo`): its items
+  // are read from the library.
   repeated ImportItemInput items = 4 [
-    (buf.validate.field).repeated = {min_items: 1, max_items: 1000}
+    (buf.validate.field).repeated = {max_items: 1000}
   ];
 
   // Spend cap in EUR (greater than 0). Optional here; required by Start.
@@ -780,4 +947,213 @@ message ListImportItemsResponse {
 
   // Pagination metadata.
   PaginationResponse pagination = 2;
+}
+
+// =============================================================================
+// Source libraries: Preview, UpdateSourceCredentials, ExportMapping
+// =============================================================================
+
+// Request to preview an import of a source library.
+message PreviewImportRequest {
+  // App the import would create videos in (prices come from its rate card).
+  // API-key callers may omit it or pass their own app.
+  string app_id = 1 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^app_[a-zA-Z0-9_-]+$"
+  ];
+
+  // The library to read: {"type": "vimeo", "vimeo": {"access_token": "..."}}.
+  ImportSource source = 2 [(buf.validate.field).required = true];
+
+  // Settings the quote is computed with, as Create takes them.
+  ImportDefaults defaults = 3;
+}
+
+// Response from previewing an import.
+message PreviewImportResponse {
+  // What the import would bring in.
+  ImportPreview preview = 1;
+}
+
+// A source library as an import would see it.
+message ImportPreview {
+  // The source account the credential belongs to.
+  ImportSourceAccount account = 1;
+
+  // Required credential scopes the source says the credential lacks. Empty
+  // when nothing is missing or the source did not say.
+  repeated string missing_scopes = 2;
+
+  // Notes about parts of the library the source would not list. The videos
+  // are all there; some may be shown without their folder.
+  repeated string warnings = 3;
+
+  // Every folder of the library.
+  repeated ImportPreviewFolder folders = 4;
+
+  // The videos in the selected folders (all videos when none are selected).
+  repeated ImportPreviewVideo videos = 5;
+
+  // Counts over `videos`.
+  ImportPreviewCounts counts = 6;
+
+  // The quote for the importable videos in `videos`, with `defaults`.
+  ImportQuote quote = 7;
+}
+
+// The source account behind a credential.
+message ImportSourceAccount {
+  // The source's account id.
+  string id = 1;
+
+  // The account's display name.
+  string name = 2;
+
+  // The account's plan as the source names it, for reference only. Whether
+  // a video can be imported is decided per video, from what the source
+  // returns, never from this.
+  string plan = 3;
+}
+
+// A folder of a source library. Imported videos are tagged folder:<name>.
+message ImportPreviewFolder {
+  // The source's folder id; pass it in folder_ids to import this folder.
+  string id = 1;
+
+  // Folder name.
+  string name = 2;
+
+  // The id of the folder this one is in. Empty for a top-level folder.
+  string parent_id = 3;
+
+  // Number of videos in the folder, as the source counts them.
+  int32 video_count = 4;
+}
+
+// A video of a source library.
+message ImportPreviewVideo {
+  // The source's id of the video. Imported as external_id "vimeo:<id>".
+  string source_id = 1;
+
+  // The video's page on the source.
+  string link = 2;
+
+  // Title.
+  string title = 3;
+
+  // Duration in seconds, as the source reports it.
+  int32 duration_seconds = 4;
+
+  // The deepest folder that holds the video. Empty for none.
+  string folder_id = 5;
+
+  // The source's own privacy setting, e.g. Vimeo "anybody" or "password".
+  string view_privacy = 6;
+
+  // The source's embed privacy, e.g. Vimeo "public" or "whitelist".
+  string embed_privacy = 7;
+
+  // The visibility the created video would get: public, unlisted or private.
+  string visibility = 8;
+
+  // Whether the video can be imported.
+  bool importable = 9;
+
+  // Why not, when importable is false.
+  optional ImportSourceSkipReason reason = 10;
+
+  // Plain-language explanation of `reason`.
+  string reason_message = 11;
+
+  // The file the import would fetch, when importable.
+  ImportSourceFile source_file = 12;
+
+  // The source's thumbnail URL. Not imported as the poster (the created
+  // video gets its own); listed in the mapping file.
+  string thumbnail_url = 13;
+}
+
+// Counts over a preview's videos.
+message ImportPreviewCounts {
+  // Videos listed.
+  int32 videos = 1;
+
+  // Videos that can be imported.
+  int32 importable = 2;
+
+  // Total duration of the listed videos, in seconds.
+  int64 total_duration_seconds = 3;
+
+  // Total duration of the importable videos, in seconds.
+  int64 importable_duration_seconds = 4;
+
+  // Videos that cannot be imported, per reason (no_download_access,
+  // not_owner, source_unavailable).
+  map<string, int32> not_importable = 5;
+}
+
+// Request to replace an import's source credential.
+message UpdateImportSourceCredentialsRequest {
+  // ID of the import.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^imp_[a-zA-Z0-9_-]+$"
+  ];
+
+  // App of the import. API-key callers may omit it or pass their own app.
+  string app_id = 2 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^app_[a-zA-Z0-9_-]+$"
+  ];
+
+  // The new credential, for the import's source type. Only access_token is
+  // read.
+  VimeoImportSource vimeo = 3 [(buf.validate.field).required = true];
+}
+
+// Response from replacing an import's source credential.
+message UpdateImportSourceCredentialsResponse {
+  // The import, `running` again if it was paused for its credential.
+  Import import = 1;
+}
+
+// Format of an import mapping file.
+enum ImportMappingFormat {
+  IMPORT_MAPPING_FORMAT_UNSPECIFIED = 0;
+
+  // Comma-separated values with a header row.
+  IMPORT_MAPPING_FORMAT_CSV = 1;
+
+  // A JSON array of objects.
+  IMPORT_MAPPING_FORMAT_JSON = 2;
+}
+
+// Request to download an import's mapping file.
+message ExportImportMappingRequest {
+  // ID of the import.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^imp_[a-zA-Z0-9_-]+$"
+  ];
+
+  // App of the import. API-key callers may omit it or pass their own app.
+  string app_id = 2 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.pattern = "^app_[a-zA-Z0-9_-]+$"
+  ];
+
+  // File format. Default csv.
+  ImportMappingFormat format = 3 [(buf.validate.field).enum.defined_only = true];
+}
+
+// Response with an import's mapping file.
+message ExportImportMappingResponse {
+  // "text/csv" or "application/json".
+  string content_type = 1;
+
+  // Suggested file name, e.g. "imp_a1b2c3d4e5f6-mapping.csv".
+  string filename = 2;
+
+  // The file.
+  bytes content = 3;
 }

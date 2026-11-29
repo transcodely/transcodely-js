@@ -412,6 +412,15 @@ export class CreateOrganizationRequest extends Message<CreateOrganizationRequest
    */
   currency?: string;
 
+  /**
+   * Where the sign-up came from. The Transcodely dashboard fills this from the
+   * first page a visitor opened; other callers leave it unset. Stored with the
+   * organization and visible to Transcodely staff only.
+   *
+   * @generated from field: optional transcodely.v1.SignupAttribution signup_attribution = 5;
+   */
+  signupAttribution?: SignupAttribution;
+
   constructor(data?: PartialMessage<CreateOrganizationRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -424,6 +433,7 @@ export class CreateOrganizationRequest extends Message<CreateOrganizationRequest
     { no: 2, name: "display_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "billing_email", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 4, name: "currency", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 5, name: "signup_attribution", kind: "message", T: SignupAttribution, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateOrganizationRequest {
@@ -760,6 +770,80 @@ export class ListOrganizationsResponse extends Message<ListOrganizationsResponse
 
   static equals(a: ListOrganizationsResponse | PlainMessage<ListOrganizationsResponse> | undefined, b: ListOrganizationsResponse | PlainMessage<ListOrganizationsResponse> | undefined): boolean {
     return proto3.util.equals(ListOrganizationsResponse, a, b);
+  }
+}
+
+/**
+ * Marketing attribution for a new organization. Every field is optional and
+ * free text; empty fields are stored as empty.
+ *
+ * @generated from message transcodely.v1.SignupAttribution
+ */
+export class SignupAttribution extends Message<SignupAttribution> {
+  /**
+   * The `utm_source` query parameter of the first page visited.
+   *
+   * @generated from field: string utm_source = 1;
+   */
+  utmSource = "";
+
+  /**
+   * The `utm_medium` query parameter of the first page visited.
+   *
+   * @generated from field: string utm_medium = 2;
+   */
+  utmMedium = "";
+
+  /**
+   * The `utm_campaign` query parameter of the first page visited.
+   *
+   * @generated from field: string utm_campaign = 3;
+   */
+  utmCampaign = "";
+
+  /**
+   * Path of the first page visited, without the query string.
+   *
+   * @generated from field: string landing_path = 4;
+   */
+  landingPath = "";
+
+  /**
+   * Host name of the referring site, without path or query.
+   *
+   * @generated from field: string referrer_host = 5;
+   */
+  referrerHost = "";
+
+  constructor(data?: PartialMessage<SignupAttribution>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.SignupAttribution";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "utm_source", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "utm_medium", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "utm_campaign", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "landing_path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "referrer_host", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SignupAttribution {
+    return new SignupAttribution().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SignupAttribution {
+    return new SignupAttribution().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SignupAttribution {
+    return new SignupAttribution().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SignupAttribution | PlainMessage<SignupAttribution> | undefined, b: SignupAttribution | PlainMessage<SignupAttribution> | undefined): boolean {
+    return proto3.util.equals(SignupAttribution, a, b);
   }
 }
 

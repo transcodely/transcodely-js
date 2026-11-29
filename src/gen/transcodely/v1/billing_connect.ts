@@ -89,9 +89,9 @@ export const BillingService = {
      * Retrieve the organization's billing profile: whether a payment method is
      * on file, and the card details the payment provider exposes for display.
      *
-     * Read-only and side-effect free: it never creates provider resources. An
-     * organization that has never touched billing gets payment_method_state
-     * "none" and an empty payment_methods list.
+     * It never creates provider resources. An organization that has never
+     * touched billing gets payment_method_state "none" and an empty
+     * payment_methods list.
      *
      * @generated from rpc transcodely.v1.BillingService.GetBillingProfile
      */
@@ -102,14 +102,26 @@ export const BillingService = {
       kind: MethodKind.Unary,
     },
     /**
-     * Create a short-lived session for the payment provider's hosted billing
-     * portal and return its URL. The portal is where a payment method is added
-     * or replaced and where receipts live; card details never touch the
-     * Transcodely API.
+     * Start adding or managing a payment method. Card details never touch the
+     * Transcodely API; they are entered at the payment provider.
      *
-     * First call for an organization also links it to the payment provider
-     * (customer + subscription), so the returned portal is already attached to
-     * this organization's billing account. Safe to call repeatedly.
+     * The response carries exactly one of two things, and the caller sends the
+     * customer wherever it says:
+     *
+     *   session   a short-lived session for the provider's billing portal, where
+     *             a payment method is added or replaced and where receipts live.
+     *             Returned when the organization's billing setup is complete.
+     *   checkout  a hosted checkout page that saves a payment method and
+     *             completes the organization's billing setup in one step.
+     *             Returned when that setup has not been completed yet.
+     *
+     * The first call for an organization also creates its customer record at the
+     * payment provider. Safe to call repeatedly: it never creates a second
+     * customer, and an organization whose setup is complete is never sent
+     * through checkout again.
+     *
+     * Fails with reason "billing_setup_unavailable" when billing setup cannot be
+     * completed right now; nothing is saved or charged in that case.
      *
      * @generated from rpc transcodely.v1.BillingService.CreateBillingPortalSession
      */

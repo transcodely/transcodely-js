@@ -19,7 +19,7 @@ import {
 } from "../../src/webhooks/types.js";
 
 /**
- * The 26 concrete event types from `domain.WebhookEventTypes()`. The "*"
+ * The 27 concrete event types from `domain.WebhookEventTypes()`. The "*"
  * wildcard is intentionally NOT in this list: per the API contract it is only
  * valid as an `enabled_events` subscription value, never as the `type` of an
  * actually-emitted event.
@@ -45,6 +45,7 @@ const EXPECTED_CATALOG = [
   "video.insights.failed",
   "video.highlights.ready",
   "video.highlights.failed",
+  "video.viewer.completed",
   "app.created",
   "app.updated",
   "app.spend_limit_warning",
@@ -56,6 +57,10 @@ const EXPECTED_CATALOG = [
 describe("webhook event catalog", () => {
   it("WEBHOOK_EVENT_TYPES exactly matches the API's domain.WebhookEventTypes()", () => {
     expect([...WEBHOOK_EVENT_TYPES].sort()).toEqual([...EXPECTED_CATALOG].sort());
+  });
+
+  it("lists the events in the API's order", () => {
+    expect([...WEBHOOK_EVENT_TYPES]).toEqual([...EXPECTED_CATALOG]);
   });
 
   it("does not include the '*' wildcard (subscribe-only, never emitted)", () => {

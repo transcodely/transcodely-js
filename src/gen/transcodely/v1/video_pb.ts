@@ -124,6 +124,33 @@ proto3.util.setEnumType(VideoVisibility, "transcodely.v1.VideoVisibility", [
 ]);
 
 /**
+ * Why a video's source was shortened.
+ *
+ * @generated from enum transcodely.v1.VideoTruncationReason
+ */
+export enum VideoTruncationReason {
+  /**
+   * @generated from enum value: VIDEO_TRUNCATION_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The free tier's output-duration limit, which applies while the
+   * organization has no usable payment method. Adding a payment method lifts
+   * it for videos uploaded afterwards. This video stays shortened: to get all
+   * of it, add a payment method and upload the file again.
+   *
+   * @generated from enum value: VIDEO_TRUNCATION_REASON_FREE_TIER_LIMIT = 1;
+   */
+  FREE_TIER_LIMIT = 1,
+}
+// Retrieve enum metadata with: proto3.getEnumType(VideoTruncationReason)
+proto3.util.setEnumType(VideoTruncationReason, "transcodely.v1.VideoTruncationReason", [
+  { no: 0, name: "VIDEO_TRUNCATION_REASON_UNSPECIFIED" },
+  { no: 1, name: "VIDEO_TRUNCATION_REASON_FREE_TIER_LIMIT" },
+]);
+
+/**
  * Whether an organization's free trial can be used.
  *
  * @generated from enum transcodely.v1.FreeTrialStatus
@@ -787,6 +814,27 @@ export class Video extends Message<Video> {
   freeTrial?: VideoFreeTrial;
 
   /**
+   * Set when only the beginning of the source was processed because the
+   * source was longer than a limit, and absent when the whole source was
+   * processed. Today one limit does this: the free tier's output-duration
+   * limit, which applies while the organization has no usable payment method.
+   * The renditions, poster, thumbnails, previews, captions, transcript and
+   * insights this video's processing produced cover the processed part only,
+   * and duration_seconds is its length. Set as soon as the source has been
+   * measured, so a video still processing already carries it; if that
+   * processing then fails, the video is in error and this still describes the
+   * shortened processing that was attempted. A video created through
+   * JobService.CreateJob is never shortened: such a job is refused with
+   * output_duration_limit_exceeded instead, and a JobService.CreateJob job
+   * that reads this video (input_video_id) reads its whole original file. Not
+   * set by the free captions trial, which reports its own shortening as
+   * free_trial.clipped.
+   *
+   * @generated from field: optional transcodely.v1.VideoTruncation truncation = 61;
+   */
+  truncation?: VideoTruncation;
+
+  /**
    * Resource type discriminator. Always "video" for this message.
    * Lets webhook consumers and polyglot SDKs identify the resource without
    * out-of-band knowledge of the field name. Server-set; ignored on requests.
@@ -843,6 +891,7 @@ export class Video extends Message<Video> {
     { no: 57, name: "guide_url", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 58, name: "guide_page", kind: "enum", T: proto3.getEnumType(GuidePageSetting) },
     { no: 60, name: "free_trial", kind: "message", T: VideoFreeTrial, opt: true },
+    { no: 61, name: "truncation", kind: "message", T: VideoTruncation, opt: true },
     { no: 43, name: "object", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
@@ -988,7 +1037,7 @@ export class VideoTextTrack extends Message<VideoTextTrack> {
    * name of its language, followed by its style in parentheses when the
    * track is not the language's default style: "Bulgarian" for the
    * default, "Bulgarian (compact)" for another style (see style_variant). A
-   * language with one style is labelled without a style. For a track
+   * language with one style is labeled without a style. For a track
    * attached with CreateTextTrack it is the label that was supplied, else
    * the English name of its language ("English", "English (CC)" for
    * captions). For a track supplied on a transcode job it is the label that
@@ -1099,7 +1148,7 @@ export class VideoTextTrack extends Message<VideoTextTrack> {
   /**
    * Whether this auto-generated track is its language's default style: the
    * one the player selects for the language, the one translations are made
-   * from, and the one labelled with the language name alone. A language can
+   * from, and the one labeled with the language name alone. A language can
    * carry its AI captions in several styles (VideoService.RestyleCaptions
    * adds one); exactly one of them is the default
    * (VideoService.SetDefaultCaptionStyle changes it). Always true for
@@ -2011,6 +2060,64 @@ export class VideoFreeTrial extends Message<VideoFreeTrial> {
 
   static equals(a: VideoFreeTrial | PlainMessage<VideoFreeTrial> | undefined, b: VideoFreeTrial | PlainMessage<VideoFreeTrial> | undefined): boolean {
     return proto3.util.equals(VideoFreeTrial, a, b);
+  }
+}
+
+/**
+ * How much of a video's source was processed, when not all of it was.
+ *
+ * @generated from message transcodely.v1.VideoTruncation
+ */
+export class VideoTruncation extends Message<VideoTruncation> {
+  /**
+   * Why the source was shortened.
+   *
+   * @generated from field: transcodely.v1.VideoTruncationReason reason = 1;
+   */
+  reason = VideoTruncationReason.UNSPECIFIED;
+
+  /**
+   * Length of the whole source, in seconds, as measured when it was read.
+   *
+   * @generated from field: double source_duration_seconds = 2;
+   */
+  sourceDurationSeconds = 0;
+
+  /**
+   * Length of the part that was processed, in seconds, counted from the start
+   * of the source. Always less than source_duration_seconds.
+   *
+   * @generated from field: double encoded_duration_seconds = 3;
+   */
+  encodedDurationSeconds = 0;
+
+  constructor(data?: PartialMessage<VideoTruncation>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.VideoTruncation";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "reason", kind: "enum", T: proto3.getEnumType(VideoTruncationReason) },
+    { no: 2, name: "source_duration_seconds", kind: "scalar", T: 1 /* ScalarType.DOUBLE */ },
+    { no: 3, name: "encoded_duration_seconds", kind: "scalar", T: 1 /* ScalarType.DOUBLE */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): VideoTruncation {
+    return new VideoTruncation().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): VideoTruncation {
+    return new VideoTruncation().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): VideoTruncation {
+    return new VideoTruncation().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: VideoTruncation | PlainMessage<VideoTruncation> | undefined, b: VideoTruncation | PlainMessage<VideoTruncation> | undefined): boolean {
+    return proto3.util.equals(VideoTruncation, a, b);
   }
 }
 
