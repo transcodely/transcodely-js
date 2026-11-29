@@ -201,6 +201,30 @@ describe("signPlaybackToken: limits", () => {
     expect(e.httpStatus).toBeUndefined();
   });
 
+  it.each([
+    ["a lone high surrogate in the key id", { keyId: "psk_\ud800" }, "keyId"],
+    ["a lone low surrogate in the key id", { keyId: "psk_\udc00x" }, "keyId"],
+    ["a lone high surrogate in the video id", { videoId: "vid_\ud800" }, "videoId"],
+    ["a lone low surrogate in the video id", { videoId: "vid_\udfffx" }, "videoId"],
+    ["a non-string key id", { keyId: 42 as never }, "keyId"],
+    ["a non-string video id", { videoId: null as never }, "videoId"],
+  ] as Array<[string, Partial<SignPlaybackTokenParams>, string]>)(
+    "refuses %s, naming the field and never the secret",
+    (_name, over, field) => {
+      let err: unknown;
+      try {
+        signPlaybackToken(base(over));
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(InvalidRequestError);
+      const e = err as InvalidRequestError;
+      expect(e.errors[0]!.field).toBe(field);
+      const dump = [e.message, String(e), e.stack ?? "", JSON.stringify(e), JSON.stringify(e.errors)].join("\n");
+      expect(dump).not.toContain(SECRET);
+    },
+  );
+
   it("never puts the secret (or any input value) in an error", () => {
     const secret = "pss_SuperSecretValueThatMustNeverLeak0000000000";
     const values = [secret, "VIEWERVALUE", "OVERLAYVALUE", "psk_KEYVALUE", "vid_VIDEOVALUE"];
