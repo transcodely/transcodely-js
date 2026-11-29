@@ -148,10 +148,10 @@ export class Billing {
    *
    * An organization that has not completed billing setup gets a hosted
    * checkout instead of a portal session, and this method then resolves to
-   * `undefined` at runtime. Use {@link Billing.createPaymentSession}, which
+   * `undefined` at runtime. Use {@link Billing.createBillingSession}, which
    * returns whichever of the two the API sent.
    *
-   * @deprecated Use {@link Billing.createPaymentSession}.
+   * @deprecated Use {@link Billing.createBillingSession}.
    */
   async createPortalSession(opts?: CallOptions): Promise<BillingPortalSession> {
     const res = await this.transport.unary(
@@ -178,7 +178,7 @@ export class Billing {
    * when billing setup cannot be completed right now; nothing is saved or
    * charged then. Card details never touch this SDK.
    */
-  createPaymentSession(opts?: CallOptions): Promise<CreateBillingPortalSessionResponse> {
+  createBillingSession(opts?: CallOptions): Promise<CreateBillingPortalSessionResponse> {
     return this.transport.unary(
       BillingService,
       BillingService.methods.createBillingPortalSession,

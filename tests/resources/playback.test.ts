@@ -477,12 +477,12 @@ describe("client.apps: effective limits and embed domains", () => {
   });
 });
 
-describe("client.billing.createPaymentSession", () => {
+describe("client.billing.createBillingSession", () => {
   it("returns the checkout when billing setup is incomplete", async () => {
     const { client: c, sent } = client(
       ok({ checkout: { object: "billing_checkout_session", url: "https://pay.example/c/1", expires_at: "2026-12-01T11:00:00Z" } }),
     );
-    const res = await c.billing.createPaymentSession();
+    const res = await c.billing.createBillingSession();
     expect(sent[0]!.url).toBe(url("BillingService", "CreateBillingPortalSession"));
     expect(res.session).toBeUndefined();
     expect(res.checkout?.url).toBe("https://pay.example/c/1");
@@ -490,7 +490,7 @@ describe("client.billing.createPaymentSession", () => {
 
   it("returns the portal session when billing setup is complete", async () => {
     const { client: c } = client(ok({ session: { url: "https://pay.example/p/1" } }));
-    const res = await c.billing.createPaymentSession();
+    const res = await c.billing.createBillingSession();
     expect(res.checkout).toBeUndefined();
     expect(res.session?.url).toBe("https://pay.example/p/1");
   });
@@ -501,7 +501,7 @@ describe("client.billing.createPaymentSession", () => {
       body: { code: "unavailable", message: "We could not finish setting up billing for your organization." },
       headers: { "error-code": "billing_setup_unavailable", "retry-after": "0" },
     });
-    const err = (await c.billing.createPaymentSession({ maxRetries: 1 }).catch((e: unknown) => e)) as TranscodelyError;
+    const err = (await c.billing.createBillingSession({ maxRetries: 1 }).catch((e: unknown) => e)) as TranscodelyError;
     expect(err.httpStatus).toBe(503);
     expect(err.code).toBe("billing_setup_unavailable");
     expect(sent).toHaveLength(2);

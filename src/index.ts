@@ -495,7 +495,7 @@ export {
   type BillingProfile,
   type BillingPaymentMethod,
   type BillingPortalSession,
-  // billing.createPaymentSession returns a checkout instead of a portal
+  // billing.createBillingSession returns a checkout instead of a portal
   // session while the organization's billing setup is incomplete.
   type BillingCheckoutSession,
   type GetBillingProfileRequest,

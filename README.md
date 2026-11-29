@@ -568,6 +568,7 @@ client.organizations   // create / get / list / update / checkSlug
 client.memberships     // list / get / updateRole / remove
 client.users           // getMe / get / list / updateMe
 client.health          // check
+client.billing         // dashboard session + organizationId only: listInvoices / retrieve / retrieveProfile / createBillingSession (portal `session` or setup `checkout`) / budgets / outstanding balance
 ```
 
 Every enum in the API schema is exported by name from the package root, so you
