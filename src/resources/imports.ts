@@ -6,15 +6,20 @@ import {
   AddImportItemsRequest,
   CancelImportRequest,
   CreateImportRequest,
+  ExportImportMappingRequest,
+  type ExportImportMappingResponse,
   GetImportRequest,
   type Import,
   type ImportItem,
   ListImportItemsRequest,
   ListImportsRequest,
   PauseImportRequest,
+  type ImportPreview,
+  PreviewImportRequest,
   ResumeImportRequest,
   StartImportRequest,
   UpdateImportRequest,
+  UpdateImportSourceCredentialsRequest,
 } from "../gen/transcodely/v1/import_pb.js";
 
 import { Page } from "../pagination.js";
@@ -36,6 +41,12 @@ import type { CallOptions, Transport } from "../transport/transport.js";
  *
  * Re-running an import is safe: an item whose `externalId` is already held by
  * a pending, running or succeeded item of the same app is `skipped`.
+ *
+ * Vimeo import is **not available yet**. `preview`, `updateSourceCredentials`
+ * and a `create` with a Vimeo source are refused with invalid_argument (code
+ * `parameter_unsupported` on `source.type`, "Vimeo import is not available
+ * yet.") until it is switched on. The methods and types are in this SDK so
+ * code can be written against them; nothing here presents it as working.
  */
 export class Imports {
   constructor(private readonly transport: Transport) {}
@@ -200,5 +211,64 @@ export class Imports {
       );
       return { items: res.items, nextCursor: res.pagination?.nextCursor || undefined };
     });
+  }
+
+  /**
+   * Vimeo import: **not available yet**. Refused with invalid_argument (code
+   * `parameter_unsupported`) until it is switched on.
+   *
+   * Reads a library source without storing anything: the account, the
+   * folders and videos it would import, which ones cannot be imported and
+   * why, and the quote. The source's `vimeo.accessToken` is a secret: it is
+   * sent only in the request body and never appears in an SDK error or log.
+   */
+  async preview(req: PartialMessage<PreviewImportRequest>, opts?: CallOptions): Promise<ImportPreview> {
+    const res = await this.transport.unary(
+      ImportService,
+      ImportService.methods.preview,
+      new PreviewImportRequest(req),
+      opts,
+    );
+    return res.preview!;
+  }
+
+  /**
+   * Vimeo import: **not available yet**. Refused with invalid_argument (code
+   * `parameter_unsupported`) until it is switched on.
+   *
+   * Replaces the access token of a library import (`id`), for example after
+   * it paused with `source_credentials_invalid` or
+   * `source_credentials_expired`, and returns the import. The token is a
+   * secret: it is sent only in the request body and never appears in an SDK
+   * error or log.
+   */
+  async updateSourceCredentials(
+    req: PartialMessage<UpdateImportSourceCredentialsRequest>,
+    opts?: CallOptions,
+  ): Promise<Import> {
+    const res = await this.transport.unary(
+      ImportService,
+      ImportService.methods.updateSourceCredentials,
+      new UpdateImportSourceCredentialsRequest(req),
+      opts,
+    );
+    return res.import!;
+  }
+
+  /**
+   * Download an import's mapping from source to Transcodely videos (`id` is
+   * the import), as CSV or JSON (`format`). Returns the whole response:
+   * `contentType`, a suggested `filename` and the file's bytes (`content`).
+   */
+  exportMapping(
+    req: PartialMessage<ExportImportMappingRequest>,
+    opts?: CallOptions,
+  ): Promise<ExportImportMappingResponse> {
+    return this.transport.unary(
+      ImportService,
+      ImportService.methods.exportMapping,
+      new ExportImportMappingRequest(req),
+      opts,
+    );
   }
 }

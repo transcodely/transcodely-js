@@ -14,6 +14,7 @@ import { Import } from "../../src/gen/transcodely/v1/import_pb.js";
 import { Job, JobOutput } from "../../src/gen/transcodely/v1/job_pb.js";
 import { TranscriptInsights } from "../../src/gen/transcodely/v1/subtitles_pb.js";
 import { Video } from "../../src/gen/transcodely/v1/video_pb.js";
+import { ViewerProgress } from "../../src/gen/transcodely/v1/viewer_progress_pb.js";
 import {
   isEventType,
   isKnownEvent,
@@ -66,6 +67,11 @@ if (isKnownEvent(event)) {
     case "video.insights.ready":
     case "video.insights.failed":
       expectType<Equal<typeof event.data, TranscriptInsights>>();
+      break;
+    // video.viewer.completed shares the "video." prefix but carries the
+    // viewer_progress record that became completed.
+    case "video.viewer.completed":
+      expectType<Equal<typeof event.data, ViewerProgress>>();
       break;
     case "app.created":
     case "app.updated":

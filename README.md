@@ -405,6 +405,144 @@ await client.videos.update({ id: video.id, sourcePinned: true });
 and `retainedSourceCost`. `storageGbAvg` and `storageCost` cover the
 deliverables only.
 
+## Protected playback
+
+A playback token lets one viewer watch one video in the hosted player,
+including a private video. It is signed with one of the app's playback signing
+keys: mint it through the API, or sign it on your own server with no network
+call. Pass it to the player page as `?token=`.
+
+### Signing keys
+
+```ts
+const { key, secret } = await client.playbackSigningKeys.create({ name: "WordPress site" });
+// `secret` (pss_…) is shown ONCE, here. Store it with `key.id` (psk_…) now:
+// it can never be read again.
+
+const keys = await client.playbackSigningKeys.list(); // newest first; secretHint only, never the secret
+
+// Rotate: a NEW key (new id, new secret); the old one keeps verifying for
+// expirePreviousIn seconds (default 86400). 0 revokes every token it signed.
+const rotated = await client.playbackSigningKeys.rotate({ id: key!.id, expirePreviousIn: 86400 });
+console.log(rotated.key!.id, rotated.previous!.status); // new id, "expiring"; rotated.secret is shown once too
+
+await client.playbackSigningKeys.delete(rotated.previous!.id); // expires now
+```
+
+At most 5 keys that have not expired per app. `create` and `rotate` are not
+retried automatically: a retry could not bring back a lost secret. On a network
+error or a 5xx from either, `list` the keys to see whether the call went through.
+
+### Mint a token with the API
+
+```ts
+const { token, playerUrl, expiresAt } = await client.videos.createPlaybackToken({
+  videoId: "vid_a1b2c3d4e5f6g7",
+  viewerId: "user_8841", // your own opaque id; enables viewer progress
+  expiresIn: 14400, // seconds, 60 to 86400; default 14400
+  overlayText: "ana@example.com", // drawn over the video, 1 to 80 characters
+  maxResolution: "1080p",
+});
+// playerUrl is ready to use as an iframe src. Call this from your server only.
+```
+
+### Sign a token locally
+
+```ts
+import { signPlaybackToken } from "@transcodely/sdk";
+
+const token = signPlaybackToken({
+  keyId: process.env.TRANSCODELY_PLAYBACK_KEY_ID!, // psk_…
+  secret: process.env.TRANSCODELY_PLAYBACK_SECRET!, // pss_…, used as-is
+  videoId: "vid_a1b2c3d4e5f6g7",
+  viewerId: "user_8841",
+  overlayText: "ana@example.com",
+  maxResolution: "1080p",
+  completeAt: 0.9, // share of the video that completes the viewer's record
+});
+const src = `https://play.transcodely.com/v/vid_a1b2c3d4e5f6g7?token=${encodeURIComponent(token)}`;
+```
+
+`signPlaybackToken` produces the same bytes the API would sign. It enforces the
+API's limits locally (`expiresIn` 60 to 86400, viewer id 1 to 128 characters
+and at most 512 bytes JSON-encoded with no control characters, overlay 1 to 80
+characters, `completeAt` 0.1 to 1.0) and throws `InvalidRequestError` naming
+the field; its errors never contain the secret. It uses `node:crypto`, like
+webhook verification. Tokens are not stored and cannot be revoked one by one:
+rotate the key. The claims are signed, not encrypted, so keep the viewer id
+opaque and treat the overlay text as visible.
+
+### Allowed embed domains
+
+```ts
+// Only these sites may frame the app's player (up to 20; "*." for subdomains).
+await client.apps.updateHostingConfig({
+  id: "app_k1l2m3n4o5",
+  hostingConfig: { allowedEmbedDomains: ["example.com", "*.example.com"] },
+});
+
+// An empty list leaves the setting unchanged; clear it explicitly.
+await client.apps.updateHostingConfig({ id: "app_k1l2m3n4o5", clearAllowedEmbedDomains: true });
+```
+
+## Viewer progress
+
+The hosted player records how much of a video each viewer played, for pages
+opened with a token that carries a `viewerId`.
+
+```ts
+import { ProgressExportStatus } from "@transcodely/sdk";
+
+const p = await client.videos.getViewerProgress({ videoId: "vid_a1b2c3d4e5f6g7", viewerId: "user_8841" });
+console.log(p.positionSeconds, p.playedSeconds, p.percentPlayed, p.completed);
+
+// One viewer's records, every viewer of a video (videoId), or of a course (tag).
+for await (const r of client.videos.listViewerProgress({ tag: "course-1", completed: true }).autoPage()) {
+  console.log(r.viewerId, r.videoId, r.percentPlayed);
+}
+
+// Erasure request: every record of one viewer in the app.
+const { deletedCount } = await client.videos.deleteViewerData({ viewerId: "user_8841" });
+
+// Course roll-up: viewers and completions per video.
+const summary = await client.videos.summarizeViewerProgress({ tag: "course-1" });
+console.log(summary.viewerCount, summary.viewersCompletedAll);
+
+// CSV export, built in the background (at most 5 per app per hour).
+let exp = await client.videos.createProgressExport({ tag: "course-1" });
+while (exp.status === ProgressExportStatus.PENDING) {
+  await new Promise((r) => setTimeout(r, 2000));
+  exp = await client.videos.getProgressExport(exp.id);
+}
+console.log(exp.downloadUrl); // valid for one hour; treat it like a password
+```
+
+`video.viewer.completed` fires once per viewer and video when the record first
+reaches its completion threshold; its `data` is the `ViewerProgress` record.
+Progress counts what was played; it does not measure attention.
+
+## Free tier limits
+
+`client.apps.getEffectiveLimits(appId)` returns what a new job or video on the
+app may ask for right now (`maxOutputDurationSeconds`, `allowedQualityTiers`,
+`freeTier`). On the free tier, a hosted video longer than the limit is
+processed up to that length and carries `video.truncation`
+(`sourceDurationSeconds`, `encodedDurationSeconds`, `reason`).
+
+```ts
+const video = await client.videos.get("vid_a1b2c3d4e5f6g7");
+if (video.truncation) {
+  console.log(`encoded ${video.truncation.encodedDurationSeconds}s of ${video.truncation.sourceDurationSeconds}s`);
+}
+```
+
+## Vimeo import: not available yet
+
+The SDK carries the Vimeo import types and `client.imports.preview`,
+`updateSourceCredentials` and `exportMapping`, but Vimeo import is **not
+available yet**: the API refuses a Vimeo source with `parameter_unsupported`
+("Vimeo import is not available yet."). `exportMapping` works for URL imports.
+
 ## Authentication
 
 Pass your API key in the constructor:
@@ -418,11 +556,13 @@ const client = new Transcodely({ apiKey: process.env.TRANSCODELY_API_KEY! });
 ```ts
 client.jobs            // create / get / list / cancel / confirm / watch
 client.uploads         // putFile — the whole create / PUT / complete upload, for a path, Blob or stream
-client.videos          // upload RPCs, multipart, createFromUrl, get / list / update / delete / watch / getStats / listTopVideos / getSeoMarkup / generateInsights / generateHighlights / translateCaptions
+client.videos          // upload RPCs, multipart, createFromUrl, get / list / update / delete / watch / getStats / listTopVideos / getSeoMarkup / generateInsights / generateHighlights / translateCaptions / createPlaybackToken / getViewerProgress / listViewerProgress / deleteViewerData / summarizeViewerProgress / createProgressExport / getProgressExport
+client.playbackSigningKeys // create / list / rotate / delete
+client.imports         // create / addItems / get / list / start / update / pause / resume / cancel / listItems / exportMapping (preview, updateSourceCredentials: Vimeo, not available yet)
 client.presets         // create / get / getBySlug / list / update / duplicate / archive
 client.origins         // create / get / list / update / validate / archive
 client.ingestRules     // create / get / list / update / delete / listEvents / test / replayEvent
-client.apps            // create / get / list / update / archive / enableHosting / getSpend / getPricing
+client.apps            // create / get / getEffectiveLimits / list / update / archive / enableHosting / updateHostingConfig / getSpend / getPricing
 client.apiKeys         // create / get / list / revoke
 client.organizations   // create / get / list / update / checkSlug
 client.memberships     // list / get / updateRole / remove
@@ -812,7 +952,7 @@ await client.jobs.create({
 });
 ```
 
-For all other write methods, the SDK ships `Idempotency-Key` HTTP header automatically.
+For all other write methods, the SDK ships `Idempotency-Key` HTTP header automatically, and reuses it on every retry. A retry whose first attempt did land is answered with a `ConflictError` (an `already_exists` replay) rather than running twice; re-fetch the resource. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`, `imports.exportMapping`) carry no key. `playbackSigningKeys.create` and `rotate` are not retried at all unless you pass `maxRetries`, because their one-time secret cannot be returned again.
 
 ## Streaming watch
 

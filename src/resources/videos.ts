@@ -43,6 +43,24 @@ import {
   CreateTextTrackRequest,
   DeleteTextTrackRequest,
 } from "../gen/transcodely/v1/video_text_track_pb.js";
+import {
+  CreatePlaybackTokenRequest,
+  type CreatePlaybackTokenResponse,
+} from "../gen/transcodely/v1/playback_pb.js";
+import {
+  DeleteViewerDataRequest,
+  type DeleteViewerDataResponse,
+  GetViewerProgressRequest,
+  ListViewerProgressRequest,
+  type ViewerProgress,
+} from "../gen/transcodely/v1/viewer_progress_pb.js";
+import {
+  CreateProgressExportRequest,
+  GetProgressExportRequest,
+  type ProgressExport,
+  SummarizeViewerProgressRequest,
+  type ViewerProgressSummary,
+} from "../gen/transcodely/v1/viewer_progress_report_pb.js";
 
 import { Page } from "../pagination.js";
 import { watch } from "../streaming.js";
@@ -513,5 +531,161 @@ export class Videos {
       opts,
     );
     return res.video!;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Protected playback and viewer progress
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Mint a playback token that lets one viewer watch this video in the hosted
+   * player, including a private video. Returns the whole response: `token`
+   * (`ptk_…`), `expiresAt`, and `playerUrl`, the player page with the token,
+   * ready to use as an iframe src. Call it from your server, never from a
+   * browser.
+   *
+   * `expiresIn` is 60 to 86400 seconds (default 14400, 4 hours); `viewerId`
+   * (your own opaque id for the viewer, 1 to 128 characters, no control
+   * characters) enables viewer progress; `overlayText` (1 to 80 characters),
+   * `maxResolution` and `completeAt` (0.1 to 1.0, default 0.9) are optional.
+   * Signed with the app's newest active playback signing key; an app without
+   * one gets a key created first (its secret is never shown). Tokens are not
+   * stored and cannot be revoked one by one: rotate the signing key.
+   *
+   * {@link signPlaybackToken} makes the same token locally, with no network
+   * call. The token and `playerUrl` are credentials: do not log them.
+   */
+  createPlaybackToken(
+    req: PartialMessage<CreatePlaybackTokenRequest>,
+    opts?: CallOptions,
+  ): Promise<CreatePlaybackTokenResponse> {
+    return this.transport.unary(
+      VideoService,
+      VideoService.methods.createPlaybackToken,
+      new CreatePlaybackTokenRequest(req),
+      opts,
+    );
+  }
+
+  /**
+   * One viewer's progress through one video in the hosted player: position,
+   * seconds played (`playedSeconds`), share played (`percentPlayed`) and
+   * completion. Recorded only for player pages opened with a playback token
+   * that carries a viewer id. Refused with not_found (code
+   * `viewer_progress_not_found`) when nothing has been recorded yet.
+   */
+  async getViewerProgress(
+    req: PartialMessage<GetViewerProgressRequest>,
+    opts?: CallOptions,
+  ): Promise<ViewerProgress> {
+    const res = await this.transport.unary(
+      VideoService,
+      VideoService.methods.getViewerProgress,
+      new GetViewerProgressRequest(req),
+      opts,
+    );
+    return res.progress!;
+  }
+
+  /**
+   * Progress records in the app, most recently updated first: one viewer's
+   * (`viewerId`), every viewer's of one video (`videoId`), or every viewer's
+   * of the videos carrying a tag (`tag`). Exactly one of the three is
+   * required; `completed` and `updatedAfter` narrow the list. Uses
+   * `pageSize` / `pageToken` like {@link Videos.list}; `.autoPage()` walks
+   * every page. A record still being played can move between pages during a
+   * walk; for a consistent copy use {@link Videos.createProgressExport}.
+   */
+  listViewerProgress(
+    req: PartialMessage<ListViewerProgressRequest>,
+    opts?: CallOptions,
+  ): Page<ViewerProgress> {
+    return new Page<ViewerProgress>(async (cursor) => {
+      const proto = new ListViewerProgressRequest(req);
+      if (cursor !== undefined) proto.pageToken = cursor;
+      const res = await this.transport.unary(
+        VideoService,
+        VideoService.methods.listViewerProgress,
+        proto,
+        opts,
+      );
+      return { items: res.progress, nextCursor: res.nextPageToken || undefined };
+    });
+  }
+
+  /**
+   * Delete every progress record of one viewer in the app, for an erasure
+   * request. Returns the whole response; `deletedCount` is how many records
+   * were deleted (0 is not an error). Works for a suspended app too. Also
+   * withdraws ready progress exports that may hold the viewer. A player page
+   * still open with a valid token can record the viewer again until that
+   * token expires.
+   */
+  deleteViewerData(
+    req: PartialMessage<DeleteViewerDataRequest>,
+    opts?: CallOptions,
+  ): Promise<DeleteViewerDataResponse> {
+    return this.transport.unary(
+      VideoService,
+      VideoService.methods.deleteViewerData,
+      new DeleteViewerDataRequest(req),
+      opts,
+    );
+  }
+
+  /**
+   * A progress roll-up across the videos carrying a tag (a course), or an
+   * explicit list of up to 200 `videoIds`: viewers and completions per video,
+   * the mean share played, and how many viewers completed every video.
+   * Exactly one of `tag` and `videoIds` is required. Progress counts what was
+   * played; it does not measure attention.
+   */
+  async summarizeViewerProgress(
+    req: PartialMessage<SummarizeViewerProgressRequest>,
+    opts?: CallOptions,
+  ): Promise<ViewerProgressSummary> {
+    const res = await this.transport.unary(
+      VideoService,
+      VideoService.methods.summarizeViewerProgress,
+      new SummarizeViewerProgressRequest(req),
+      opts,
+    );
+    return res.summary!;
+  }
+
+  /**
+   * Start a CSV export of the progress records of one video (`videoId`) or of
+   * the videos carrying a tag (`tag`). Returns the export in `pending`; poll
+   * {@link Videos.getProgressExport} until it is `ready`, then download
+   * `downloadUrl`. At most 5 exports per app per hour; a sixth is refused
+   * with resource_exhausted (code `progress_export_rate_limited`).
+   */
+  async createProgressExport(
+    req: PartialMessage<CreateProgressExportRequest>,
+    opts?: CallOptions,
+  ): Promise<ProgressExport> {
+    const res = await this.transport.unary(
+      VideoService,
+      VideoService.methods.createProgressExport,
+      new CreateProgressExportRequest(req),
+      opts,
+    );
+    return res.export!;
+  }
+
+  /**
+   * One progress export (`pex_…`). While it is ready it carries
+   * `downloadUrl`, valid for one hour and made fresh on every call; treat it
+   * like a password. Refused with not_found (code `progress_export_not_found`)
+   * for an unknown id.
+   */
+  async getProgressExport(id: string, opts?: CallOptions): Promise<ProgressExport> {
+    const res = await this.transport.unary(
+      VideoService,
+      VideoService.methods.getProgressExport,
+      new GetProgressExportRequest({ id }),
+      opts,
+    );
+    return res.export!;
   }
 }

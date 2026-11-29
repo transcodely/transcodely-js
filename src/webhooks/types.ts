@@ -12,6 +12,7 @@ import { Import } from "../gen/transcodely/v1/import_pb.js";
 import { Job, JobOutput } from "../gen/transcodely/v1/job_pb.js";
 import { TranscriptInsights } from "../gen/transcodely/v1/subtitles_pb.js";
 import { Video } from "../gen/transcodely/v1/video_pb.js";
+import { ViewerProgress } from "../gen/transcodely/v1/viewer_progress_pb.js";
 
 /** Fields common to every webhook event, regardless of `type`. */
 export interface EventBase {
@@ -67,6 +68,7 @@ export type KnownWebhookEvent =
   | (EventBase & { type: "video.insights.failed"; data: TranscriptInsights })
   | (EventBase & { type: "video.highlights.ready";  data: Video })
   | (EventBase & { type: "video.highlights.failed"; data: Video })
+  | (EventBase & { type: "video.viewer.completed";  data: ViewerProgress })
   | (EventBase & { type: "app.created";     data: App })
   | (EventBase & { type: "app.updated";     data: App })
   | (EventBase & { type: "app.spend_limit_warning";  data: SpendLimitNotification })
@@ -124,7 +126,7 @@ export interface SpendLimitNotification {
 }
 
 /**
- * The 26 concrete webhook event types the API can emit. Mirrors the source of
+ * The 27 concrete webhook event types the API can emit. Mirrors the source of
  * truth in `domain.WebhookEventTypes()` (api/internal/domain/webhook.go). The
  * `"*"` wildcard is a subscription-only value and is intentionally absent.
  *
@@ -153,6 +155,7 @@ export const WEBHOOK_EVENT_TYPES = [
   "video.insights.failed",
   "video.highlights.ready",
   "video.highlights.failed",
+  "video.viewer.completed",
   "app.created",
   "app.updated",
   "app.spend_limit_warning",
@@ -213,7 +216,9 @@ export function isEventType<T extends WebhookEventType>(
 /** A resource decoder for a given event-type prefix. */
 interface DecoderEntry {
   prefix: string;
-  decode: (json: unknown) => Job | JobOutput | Video | App | TranscriptInsights | Import;
+  decode: (
+    json: unknown,
+  ) => Job | JobOutput | Video | App | TranscriptInsights | Import | ViewerProgress;
 }
 
 /**
@@ -252,12 +257,14 @@ const NOTIFICATION_EVENT_TYPES: ReadonlySet<string> = new Set([
 /**
  * Event types that share a resource prefix but carry a different resource:
  * `video.insights.ready` / `video.insights.failed` deliver the
- * TranscriptInsights entry requested with `videos.generateInsights`, not a
- * Video snapshot. Checked before the prefix table.
+ * TranscriptInsights entry requested with `videos.generateInsights`, and
+ * `video.viewer.completed` the ViewerProgress record that became completed,
+ * not a Video snapshot. Checked before the prefix table.
  */
-const EXACT_TYPE_DECODERS: ReadonlyMap<string, DecoderEntry["decode"]> = new Map([
+const EXACT_TYPE_DECODERS: ReadonlyMap<string, DecoderEntry["decode"]> = new Map<string, DecoderEntry["decode"]>([
   ["video.insights.ready", (json: unknown) => fromJson(json as JsonValue, TranscriptInsights)],
   ["video.insights.failed", (json: unknown) => fromJson(json as JsonValue, TranscriptInsights)],
+  ["video.viewer.completed", (json: unknown) => fromJson(json as JsonValue, ViewerProgress)],
 ]);
 
 /** Look up a decoder by event type, or `undefined` if the type is unknown. */
