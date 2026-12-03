@@ -106,6 +106,27 @@ describe("Player over a fake iframe", () => {
     expect(results).toEqual([42, undefined, undefined, true, false, undefined, undefined]);
   });
 
+  it("seek is setCurrentTime under the name the element and the React handle use", async () => {
+    const frame = frameAt();
+    const p = new Player(asIframe(frame));
+    ready(host, frame);
+    const seek = p.seek(42);
+    expect(frame.frame.last("transcodely:seek")).toMatchObject(fixtures.commands.seek);
+    reply(host, frame, "transcodely:seek", fixtures.events.ackOk);
+    await expect(seek).resolves.toBe(42);
+  });
+
+  it("a second constructor call returns the first instance and ignores its options", async () => {
+    vi.useFakeTimers();
+    const frame = frameAt();
+    const first = new Player(asIframe(frame), { timeoutMs: 50 });
+    const second = new Player(asIframe(frame), { timeoutMs: 60_000 });
+    expect(second).toBe(first);
+    const waiting = expect(second.ready()).rejects.toMatchObject({ name: "TimeoutError" });
+    await vi.advanceTimersByTimeAsync(50);
+    await waiting;
+  });
+
   it("clamps the seek result to the duration", async () => {
     const frame = frameAt();
     const p = new Player(asIframe(frame));

@@ -68,7 +68,7 @@ export const TranscodelyPlayer = /* @__PURE__ */ forwardRef<TranscodelyPlayerHan
     const player = useTranscodelyPlayer(iframe, props);
 
     useEffect(() => {
-      if (!fetches) return;
+      if (!fetches || !(videoId || source)) return;
       const ac = new AbortController();
       resolvePlayerSrc(latest.current, ac.signal).then(
         (src) => ac.signal.aborted || setFetched({ key, src }),
@@ -113,11 +113,23 @@ export const TranscodelyPlayer = /* @__PURE__ */ forwardRef<TranscodelyPlayerHan
       };
     }, []);
 
-    const src = fetches
-      ? fetched?.key === key
-        ? fetched.src
-        : undefined
-      : playerUrl({ videoId, src: source, token, autoplay, muted, loop, start, completeAt, origin });
+    // No video yet (data still loading) renders an iframe without a src; an
+    // unsafe src renders none either and is reported from an effect, since
+    // render must not call back.
+    let src: string | undefined;
+    let invalid: unknown;
+    if (fetches) src = fetched?.key === key ? fetched.src : undefined;
+    else if (videoId || source) {
+      try {
+        src = playerUrl({ videoId, src: source, token, autoplay, muted, loop, start, completeAt, origin });
+      } catch (err) {
+        invalid = err;
+      }
+    }
+    const invalidKey = invalid === undefined ? undefined : key;
+    useEffect(() => {
+      if (invalidKey !== undefined) latest.current.onError?.({ code: "load_failed", cause: invalid });
+    }, [invalidKey]);
 
     return (
       <iframe

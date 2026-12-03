@@ -178,6 +178,47 @@ describe("<transcodely-player>", () => {
     await expect(el.play()).rejects.toThrow(/not in a document/);
   });
 
+  it("loads nothing from a javascript: src and reports an error", async () => {
+    const el = document.createElement(PLAYER_ELEMENT_TAG);
+    const errors: { code: string; cause?: unknown }[] = [];
+    el.addEventListener("error", (e) => errors.push(e.detail));
+    el.setAttribute("src", "javascript:alert(document.domain)//");
+    document.body.appendChild(el);
+    await settle();
+    expect(iframeOf(el).getAttribute("src")).toBeNull();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.code).toBe("load_failed");
+    expect(errors[0]!.cause).toBeInstanceOf(TypeError);
+  });
+
+  it("does not send its token to a foreign src host", async () => {
+    const { iframe } = await mount({ src: "https://evil.example/v/vid_a", token: "ptk_secret" });
+    expect(iframe.getAttribute("src")).toBeNull();
+  });
+
+  it("sends its token to a player origin set explicitly", async () => {
+    const { iframe } = await mount({ "video-id": "vid_a", origin: "https://player.example.com", token: "ptk_x" });
+    expect(iframe.src).toBe("https://player.example.com/v/vid_a?token=ptk_x");
+  });
+
+  it("works again after being removed and re-added", async () => {
+    const { el } = await mount({ "video-id": fixtures.events.ready.videoId });
+    el.remove();
+    document.body.appendChild(el);
+    const frame = new FakeFrameWindow();
+    Object.defineProperty(iframeOf(el), "contentWindow", { value: frame, configurable: true });
+    await settle();
+    expect(el.shadowRoot!.querySelectorAll("iframe")).toHaveLength(1);
+    expect(iframeOf(el).src).toBe(`https://play.transcodely.com/v/${fixtures.events.ready.videoId}`);
+    const ready = vi.fn();
+    el.addEventListener("ready", ready);
+    fromPage(frame, fixtures.events.ready);
+    expect(ready).toHaveBeenCalledTimes(1);
+    const seek = el.seek(5);
+    fromPage(frame, { ...fixtures.events.ackOk, request_id: frame.last("transcodely:seek")!.request_id });
+    await expect(seek).resolves.toBe(5);
+  });
+
   it("register is idempotent", () => {
     expect(register()).toBe(customElements.get(PLAYER_ELEMENT_TAG));
   });

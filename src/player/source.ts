@@ -48,6 +48,9 @@ export async function fetchPlayerToken(source: PlayerTokenSource, signal?: Abort
 
 /** The player page URL, with a freshly fetched token when the source has one. */
 export async function resolvePlayerSrc(options: PlayerSourceOptions, signal?: AbortSignal): Promise<string> {
+  // Refuse an unsafe destination before asking anyone for a token. The
+  // placeholder token makes the same check playerUrl applies to a real one.
+  playerUrl({ ...options, token: canRefreshToken(options) || options.token ? "ptk_" : undefined });
   const token = await fetchPlayerToken(options, signal);
   return playerUrl({ ...options, ...(token !== undefined && { token }) });
 }

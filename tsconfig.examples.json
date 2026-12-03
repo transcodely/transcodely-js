@@ -15,6 +15,7 @@
       "@transcodely/sdk/upload": ["./src/browser-upload/index.ts"],
       "@transcodely/sdk/upload/server": ["./src/browser-upload/server.ts"],
       "@transcodely/sdk/player": ["./src/player/index.ts"],
+      "@transcodely/sdk/player/element": ["./src/player/define.ts"],
       "@transcodely/sdk/react": ["./src/react/index.ts"]
     }
   },

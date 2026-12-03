@@ -28,6 +28,7 @@ const SOURCE_ATTRIBUTES = [
   "loop",
   "start",
   "complete-at",
+  "origin",
 ] as const;
 
 export type TranscodelyPlayerEventMap = {
@@ -102,6 +103,7 @@ export function elementSourceOptions(el: HTMLElement & { getToken?: () => string
     loop: flag(el, "loop"),
     start: number(el, "start"),
     completeAt: number(el, "complete-at"),
+    origin: opt("origin"),
   };
 }
 

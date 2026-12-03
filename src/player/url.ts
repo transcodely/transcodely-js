@@ -20,22 +20,51 @@ export interface PlayerUrlOptions {
   loop?: boolean;
   /** Played share, 0.1 to 1.0, at which the browser's `completed` event fires (`?complete_at=`). */
   completeAt?: number;
-  /** The player's origin, when it is not `https://play.transcodely.com`. */
+  /**
+   * The player's origin, when it is not `https://play.transcodely.com`. A
+   * token is only ever sent to the default origin or to this one, never to
+   * another host a `src` names.
+   */
   origin?: string;
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Parses an absolute https URL (http only on localhost); anything else is a TypeError. */
+function safeUrl(value: string, what: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new TypeError(`Transcodely player: ${what} must be an absolute https URL`);
+  }
+  if (url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname))) return url;
+  throw new TypeError(`Transcodely player: ${what} must be an https URL (http only on localhost), got ${url.protocol}`);
 }
 
 const VIDEO_ID = /^[A-Za-z0-9_-]+$/;
 
-/** Builds the URL of the hosted player page, for an iframe's `src`. */
+/**
+ * Builds the URL of the hosted player page, for an iframe's `src`. Throws a
+ * TypeError for a `src` or `origin` that is not https (http is allowed on
+ * localhost), and for a `token` bound for a host other than the default
+ * player origin or the `origin` you set.
+ */
 export function playerUrl(options: PlayerUrlOptions): string {
+  const origin = safeUrl(options.origin ?? DEFAULT_PLAYER_ORIGIN, "origin").origin;
   let url: URL;
   if (options.src) {
-    url = new URL(options.src);
+    url = safeUrl(options.src, "src");
   } else if (options.videoId && VIDEO_ID.test(options.videoId)) {
-    url = new URL(`/v/${options.videoId}`, options.origin ?? DEFAULT_PLAYER_ORIGIN);
+    url = new URL(`/v/${options.videoId}`, origin);
   } else {
     throw new TypeError(
       options.videoId ? `Invalid video id: ${JSON.stringify(options.videoId)}` : "playerUrl needs a videoId or a src",
+    );
+  }
+  if (options.token && url.origin !== origin) {
+    throw new TypeError(
+      `Transcodely player: not sending the playback token to ${url.origin}; set \`origin\` to that player's origin if it is yours`,
     );
   }
   const q = url.searchParams;

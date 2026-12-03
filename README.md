@@ -415,6 +415,12 @@ They speak the same message protocol as the `player.v1.js` script, with the
 same method and event names, and need no extra script. Both are browser-only
 at runtime but safe to import on a server; neither adds a dependency.
 
+**Where a URL may point.** A `src` or `origin` must be an `https` URL (`http`
+only on `localhost`); anything else (`javascript:`, `data:`, a relative or
+protocol-relative URL) is refused and nothing loads. A token is only ever sent
+to `https://play.transcodely.com` or to the `origin` you set yourself, never to
+another host named by a `src`: a `src` on another host with a token is refused.
+
 A private video, or viewer progress, needs a playback token (see
 [Protected playback](#protected-playback)). Mint it on your server; never put a
 signing secret in the browser. Give the player a `tokenUrl` on your own site
@@ -495,7 +501,7 @@ load the hosted `https://play.transcodely.com/player.v1.js` script instead (see
 the course progress guide in the docs); it drives the same iframe.
 
 Attributes: `video-id` or `src`, `token`, `token-url`, `autoplay`, `muted`,
-`loop`, `start`, `complete-at`, `title`; set `el.getToken = async () => …` as a
+`loop`, `start`, `complete-at`, `origin`, `title`; set `el.getToken = async () => …` as a
 property for anything else. Events arrive as DOM events with the payload in
 `event.detail`. `import { register } from "@transcodely/sdk/player"` defines
 the element only when you call `register()`, under another tag if you like.
@@ -544,7 +550,11 @@ await player.play(); // rejects with name "PlayRejected" if the browser blocks s
 ```
 
 Every method waits for the player to be ready and gives up after 10 seconds
-(`name: "TimeoutError"`); after `destroy()` calls reject with `DestroyedError`.
+(`name: "TimeoutError"`, or `timeoutMs` in the options); after `destroy()`
+calls reject with `DestroyedError`. `seek(seconds)` is `setCurrentTime` under
+the name the element and the React handle use. A second `new Player(iframe)`
+returns the first instance and ignores its options; `destroy()` it first to
+attach again with other ones.
 Two players on one page stay independent: each accepts messages only from its
 own iframe and the player's origin. Events sent before the client attached are
 not replayed. In `timeupdate`, `percent` is `seconds / duration`; in the other
@@ -1103,12 +1113,11 @@ await client.jobs.create({
 Without one, the SDK generates a key per call.
 
 Every write method also sends an `Idempotency-Key` header, generated per call
-(or `opts.idempotencyKey`) and reused on the SDK's own retries. It prevents a
-retry from running the write twice; it does not replay the first response. A
-retry whose first attempt did land is answered with a `ConflictError`
-(`already_exists`): the write happened, so re-fetch the resource. For
-`jobs.create`, calling it again with the same `idempotencyKey` field returns
-the job. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`,
+(or `opts.idempotencyKey`) and reused on the SDK's own retries, so a retry never
+runs the write twice. A retry whose first attempt landed gets either the
+original response or, from API versions that do not replay, a `ConflictError`
+(`already_exists`); on a conflict, re-fetch the resource. For `jobs.create`,
+calling it again with the same `idempotencyKey` field returns the job. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`,
 `imports.exportMapping`) carry no key, and neither does
 `videos.createPlaybackToken` (a retry just mints a fresh token).
 `playbackSigningKeys.create` and `rotate` are not retried at all unless you
@@ -1132,10 +1141,12 @@ it is `error`, `archived` or `deleted` (`err.message` is the video's
 `errorMessage`, `err.video` the video).
 
 Both follow the Watch stream and fall back to polling `get` every
-`pollIntervalMs` (default 3000) when the stream cannot be used. With no
-`timeoutMs` they wait as long as it takes; `timeoutMs` rejects with
-`WaitTimeoutError`, and an aborted `signal` rejects with its reason. Neither
-cancels anything when it gives up.
+`pollIntervalMs` (default 3000) when the stream cannot be used. While polling,
+an error from `get` (after the client's own retries) rejects the wait with that
+error. There is no default timeout: without `timeoutMs` or a `signal` they wait
+as long as it takes, so pass one. `timeoutMs` rejects with `WaitTimeoutError`,
+and an aborted `signal` rejects with its reason. Neither cancels anything when
+it gives up.
 
 ## Streaming watch
 

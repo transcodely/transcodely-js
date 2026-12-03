@@ -8,11 +8,17 @@
 import { WaitTimeoutError } from "../errors.js";
 
 export interface WaitOptions {
-  /** Give up after this many milliseconds with `WaitTimeoutError`. Default: wait as long as it takes. */
+  /**
+   * Give up after this many milliseconds with `WaitTimeoutError`. There is no
+   * default: without it (or a `signal`) the wait lasts as long as it takes.
+   */
   timeoutMs?: number;
   /** Stop waiting when this signal aborts; the promise rejects with its reason. */
   signal?: AbortSignal;
-  /** Polling interval when the stream is unavailable. Default 3000 ms. */
+  /**
+   * Polling interval when the stream is unavailable. Default 3000 ms. An error
+   * from `get` while polling (after the client's own retries) rejects the wait.
+   */
   pollIntervalMs?: number;
 }
 

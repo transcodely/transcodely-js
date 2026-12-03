@@ -55,7 +55,11 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 const fail = (name: PlayerErrorName, message: string) => new TranscodelyPlayerError(name, `Transcodely player: ${message}`);
 const destroyed = () => fail("DestroyedError", "destroyed");
 
-/** One instance per iframe: constructing a second over the same iframe returns the first. */
+/**
+ * One instance per iframe: constructing a second over the same iframe returns
+ * the first, and the second call's options are ignored. Call `destroy()` first
+ * to attach with other options.
+ */
 export class Player {
   #iframe!: HTMLIFrameElement;
   #host!: HostWindow;
@@ -386,6 +390,11 @@ export class Player {
     return this.#action({ type: "transcodely:seek", seconds }).then(() =>
       this.#duration > 0 ? Math.min(seconds, this.#duration) : seconds,
     );
+  }
+
+  /** The same as {@link setCurrentTime}, under the name the element and the React handle use. */
+  seek(seconds: number): Promise<number> {
+    return this.setCurrentTime(seconds);
   }
 
   getDuration(): Promise<number> {

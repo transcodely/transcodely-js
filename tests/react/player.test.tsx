@@ -4,7 +4,7 @@
  * contentWindow recording what the player client posts, and the player page
  * is played by hand with the documented messages.
  */
-import { createRef, useRef } from "react";
+import { StrictMode, createRef, useRef } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { act } from "react";
@@ -138,6 +138,42 @@ describe("<TranscodelyPlayer>", () => {
     expect(view.container.querySelector("iframe")!.hasAttribute("src")).toBe(false);
     await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
     expect(onError.mock.calls[0]![0]).toMatchObject({ code: "load_failed" });
+  });
+
+  it("renders an iframe without a src while the video is not known yet", async () => {
+    const view = await render(<TranscodelyPlayer videoId={undefined} />);
+    expect(view.container.querySelector("iframe")!.hasAttribute("src")).toBe(false);
+    await view.rerender(<TranscodelyPlayer videoId={VID} />);
+    expect(view.container.querySelector("iframe")!.getAttribute("src")).toBe(`${PLAY}/v/${VID}`);
+  });
+
+  it("renders no src for an unsafe one, and reports it", async () => {
+    const onError = vi.fn();
+    const view = await render(<TranscodelyPlayer src="javascript:alert(document.domain)//" onError={onError} />);
+    expect(view.container.querySelector("iframe")!.hasAttribute("src")).toBe(false);
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(onError.mock.calls[0]![0]).toMatchObject({ code: "load_failed" });
+    expect(onError.mock.calls[0]![0].cause).toBeInstanceOf(TypeError);
+  });
+
+  it("survives StrictMode's double mount with one live player", async () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    const ref = createRef<TranscodelyPlayerHandle>();
+    const onReady = vi.fn();
+    const view = await render(
+      <StrictMode>
+        <TranscodelyPlayer ref={ref} videoId={VID} onReady={onReady} />
+      </StrictMode>,
+    );
+    const live = add.mock.calls.filter(([t]) => t === "message").length - remove.mock.calls.filter(([t]) => t === "message").length;
+    expect(live).toBe(1);
+    const frame = fake(view.container.querySelector("iframe"));
+    fromPage(frame, fixtures.events.ready);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    const seek = ref.current!.seek(3);
+    fromPage(frame, { ...fixtures.events.ackOk, request_id: frame.last("transcodely:seek")!.request_id });
+    await expect(seek).resolves.toBe(3);
   });
 
   it("hydrates server HTML without a mismatch", async () => {

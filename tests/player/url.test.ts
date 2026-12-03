@@ -102,3 +102,50 @@ describe("token sources", () => {
     );
   });
 });
+
+describe("playerUrl refuses unsafe destinations", () => {
+  it.each([
+    ["javascript:", "javascript:alert(document.domain)//"],
+    ["data:", "data:text/html,<script>alert(1)</script>"],
+    ["protocol-relative", "//evil.example/v/vid_a"],
+    ["relative", "/v/vid_a"],
+    ["plain http on a public host", "http://play.transcodely.com/v/vid_a"],
+    ["ftp", "ftp://play.transcodely.com/v/vid_a"],
+  ])("rejects a %s src", (_label, src) => {
+    expect(() => playerUrl({ src })).toThrow(TypeError);
+  });
+
+  it.each(["javascript:alert(1)", "http://example.com", "data:text/plain,x"])("rejects origin %s", (origin) => {
+    expect(() => playerUrl({ videoId: "vid_a", origin })).toThrow(TypeError);
+  });
+
+  it("allows http only for local development", () => {
+    expect(playerUrl({ src: "http://localhost:8080/v/vid_a" })).toBe("http://localhost:8080/v/vid_a");
+    expect(playerUrl({ src: "http://127.0.0.1:8080/v/vid_a" })).toBe("http://127.0.0.1:8080/v/vid_a");
+  });
+
+  it("never sends a token to a host taken from src", () => {
+    expect(() => playerUrl({ src: "https://evil.example/v/vid_a", token: "ptk_secret" })).toThrow(/token/);
+  });
+
+  it("a foreign src without a token is allowed: the developer chose that page", () => {
+    expect(playerUrl({ src: "https://evil.example/v/vid_a" })).toBe("https://evil.example/v/vid_a");
+  });
+
+  it("sends a token to the default origin, or to an origin configured explicitly", () => {
+    expect(playerUrl({ src: "https://play.transcodely.com/v/vid_a", token: "ptk_x" })).toContain("token=ptk_x");
+    expect(
+      playerUrl({ src: "https://player.example.com/v/vid_a", origin: "https://player.example.com", token: "ptk_x" }),
+    ).toBe("https://player.example.com/v/vid_a?token=ptk_x");
+    expect(playerUrl({ videoId: "vid_a", origin: "https://player.example.com", token: "ptk_x" })).toBe(
+      "https://player.example.com/v/vid_a?token=ptk_x",
+    );
+  });
+
+  it("does not fetch a token for a src it would refuse", async () => {
+    const getToken = vi.fn(async () => "ptk_x");
+    await expect(resolvePlayerSrc({ src: "javascript:alert(1)//", getToken })).rejects.toThrow(TypeError);
+    await expect(resolvePlayerSrc({ src: "https://evil.example/v/vid_a", getToken })).rejects.toThrow(/token/);
+    expect(getToken).not.toHaveBeenCalled();
+  });
+});
