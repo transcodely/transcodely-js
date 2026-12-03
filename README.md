@@ -36,11 +36,10 @@ const job = await client.jobs.create({
 
 console.log(job.id); // "job_a1b2c3d4e5f6"
 
-// Watch progress in real time
-for await (const event of client.jobs.watch(job.id)) {
-  console.log(event.job?.status, event.job?.progress);
-  if (event.job?.status === 4 /* COMPLETED */) break;
-}
+// Wait until it is done. Rejects with JobFailedError if it fails, is canceled
+// or only partly succeeds.
+const done = await client.jobs.waitUntilDone(job.id, { timeoutMs: 60 * 60 * 1000 });
+console.log(done.outputs.length);
 ```
 
 ## Upload a file
@@ -60,9 +59,9 @@ console.log(video.id, video.status); // "vid_a1b2c3d4e5f6g7" "processing"
 ```
 
 The transcode starts on its own as soon as the upload completes, so the video
-comes back already `processing`. Follow it with `client.videos.watch(video.id)`
-until it reaches `ready` (or `error`, or `deleted`), or subscribe to the
-`video.ready` webhook.
+comes back already `processing`. `await client.videos.waitUntilReady(video.id)`
+resolves once it is `ready` (see [Wait for a job or a video](#wait-for-a-job-or-a-video)),
+or subscribe to the `video.ready` webhook.
 
 Pass `autoCaptions: true` to generate captions inline with the transcode, and
 add `autoInsights: true` to also run AI insights over those captions (requires
@@ -1070,7 +1069,7 @@ The hierarchy:
 | `InvalidRequestError` | 400 | Carries `errors` (`FieldViolation[]`) |
 | `PreconditionError` | 400 (`failed_precondition`) | Wrong state (e.g. job not cancelable, `billing_past_due`) |
 
-Every error carries `requestId`, `code`, `httpStatus`, and `raw` for debugging.
+Every error carries `code`, `httpStatus` and `raw` for debugging, and `requestId` when the API sent one.
 
 ## Pagination
 
@@ -1089,7 +1088,9 @@ for await (const job of client.jobs.list({ pagination: { limit: 50 } }).autoPage
 
 ## Idempotency
 
-`jobs.create` accepts an `idempotencyKey` field. The SDK auto-generates a UUID if you don't pass one, so retries are always safe. For cross-process safety, pass your own:
+`jobs.create` takes an `idempotencyKey` field. A second `create` with the same
+key returns the job the first one created instead of creating another, so for
+retries across processes (a queue worker that may run twice) pass your own:
 
 ```ts
 await client.jobs.create({
@@ -1099,7 +1100,42 @@ await client.jobs.create({
 });
 ```
 
-For all other write methods, the SDK ships `Idempotency-Key` HTTP header automatically, and reuses it on every retry. A retry whose first attempt did land is answered with a `ConflictError` (an `already_exists` replay) rather than running twice; re-fetch the resource. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`, `imports.exportMapping`) carry no key, and neither does `videos.createPlaybackToken` (a retry just mints a fresh token). `playbackSigningKeys.create` and `rotate` are not retried at all unless you pass `maxRetries`, because their one-time secret cannot be returned again.
+Without one, the SDK generates a key per call.
+
+Every write method also sends an `Idempotency-Key` header, generated per call
+(or `opts.idempotencyKey`) and reused on the SDK's own retries. It prevents a
+retry from running the write twice; it does not replay the first response. A
+retry whose first attempt did land is answered with a `ConflictError`
+(`already_exists`): the write happened, so re-fetch the resource. For
+`jobs.create`, calling it again with the same `idempotencyKey` field returns
+the job. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`,
+`imports.exportMapping`) carry no key, and neither does
+`videos.createPlaybackToken` (a retry just mints a fresh token).
+`playbackSigningKeys.create` and `rotate` are not retried at all unless you
+pass `maxRetries`, because their one-time secret cannot be returned again.
+
+## Wait for a job or a video
+
+```ts
+import { JobFailedError, VideoFailedError, WaitTimeoutError } from "@transcodely/sdk";
+
+const job = await client.jobs.waitUntilDone(jobId, { timeoutMs: 30 * 60 * 1000 });
+const video = await client.videos.waitUntilReady(videoId, { signal: AbortSignal.timeout(600_000) });
+```
+
+`jobs.waitUntilDone` resolves with the job once it is `completed` and rejects
+with `JobFailedError` when it ends `failed`, `canceled` or `partial`
+(`err.job` is the job, `err.code` its `errorCode`). A job awaiting
+confirmation keeps waiting until you `confirm` it. `videos.waitUntilReady`
+resolves once the video is `ready` and rejects with `VideoFailedError` when
+it is `error`, `archived` or `deleted` (`err.message` is the video's
+`errorMessage`, `err.video` the video).
+
+Both follow the Watch stream and fall back to polling `get` every
+`pollIntervalMs` (default 3000) when the stream cannot be used. With no
+`timeoutMs` they wait as long as it takes; `timeoutMs` rejects with
+`WaitTimeoutError`, and an aborted `signal` rejects with its reason. Neither
+cancels anything when it gives up.
 
 ## Streaming watch
 
@@ -1131,14 +1167,17 @@ new Transcodely({
 
 ## Request IDs
 
-Each response carries `X-Request-Id`. Stripe-style:
+When the API answers with an `X-Request-Id` header, the SDK keeps the latest
+one in `client.lastRequestId` and puts it on every error as `err.requestId`.
+Quote it when you contact support. API versions that do not send the header
+leave both `undefined`.
 
 ```ts
-console.log(client.lastRequestId); // "req_*"
+console.log(client.lastRequestId);
 
 try { await client.jobs.create(...); }
 catch (err) {
-  if (err instanceof TranscodelyError) console.error("failed:", err.requestId);
+  if (err instanceof TranscodelyError) console.error("failed:", err.requestId ?? "(no request id)");
 }
 ```
 

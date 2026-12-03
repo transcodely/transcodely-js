@@ -7,6 +7,7 @@ import {
   CreateJobRequest,
   GetJobRequest,
   type Job,
+  JobStatus,
   ListJobsRequest,
   WatchEventType,
   type WatchJobResponse,
@@ -14,10 +15,31 @@ import {
 } from "../gen/transcodely/v1/job_pb.js";
 import { PaginationRequest } from "../gen/transcodely/v1/common_pb.js";
 
+import { JobFailedError } from "../errors.js";
 import { Page } from "../pagination.js";
 import { watch } from "../streaming.js";
 import type { CallOptions, Transport } from "../transport/transport.js";
 import { uuidv4 } from "../transport/headers.js";
+import { verdict, waitFor, type Verdict, type WaitOptions } from "./wait.js";
+
+const FAILED: Partial<Record<JobStatus, string>> = {
+  [JobStatus.FAILED]: "failed",
+  [JobStatus.CANCELED]: "canceled",
+  [JobStatus.PARTIAL]: "partial",
+};
+
+function judgeJob(job: Job): Verdict<Job> {
+  if (job.status === JobStatus.COMPLETED) return { done: job };
+  const status = FAILED[job.status];
+  if (!status) return undefined;
+  return verdict(
+    new JobFailedError({
+      message: job.errorMessage ?? `Job ${job.id} ended ${status}`,
+      code: job.errorCode,
+      job,
+    }),
+  );
+}
 
 export class Jobs {
   constructor(private readonly transport: Transport) {}
@@ -115,4 +137,27 @@ export class Jobs {
       },
     );
   }
+
+  /**
+   * Resolves with the job once it is `completed`. Rejects with
+   * `JobFailedError` (carrying the job) when it ends `failed`, `canceled` or
+   * `partial`, and with `WaitTimeoutError` after `timeoutMs`. Follows the
+   * Watch stream, and polls `get` every `pollIntervalMs` when the stream
+   * cannot be used. A job awaiting confirmation keeps waiting: call `confirm`.
+   */
+  waitUntilDone(id: string, opts: WaitOptions = {}): Promise<Job> {
+    return waitFor<Job>(
+      {
+        what: `Job ${id}`,
+        watch: (signal) => mapJobs(this.watch(id, { signal })),
+        get: (signal) => this.get(id, { signal }),
+        judge: judgeJob,
+      },
+      opts,
+    );
+  }
+}
+
+async function* mapJobs(events: AsyncIterable<WatchJobResponse>): AsyncIterable<Job | undefined> {
+  for await (const e of events) yield e.job;
 }

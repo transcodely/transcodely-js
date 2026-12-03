@@ -1,0 +1,22 @@
+{
+  // Type-checks the examples against the SDK source (`pnpm typecheck`), so an
+  // example that drifts from the public surface fails CI. The older examples
+  // need Express and tsx from examples/package.json and are not included.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "types": ["node"],
+    "paths": {
+      "@transcodely/sdk": ["./src/index.ts"],
+      "@transcodely/sdk/upload": ["./src/browser-upload/index.ts"],
+      "@transcodely/sdk/upload/server": ["./src/browser-upload/server.ts"],
+      "@transcodely/sdk/player": ["./src/player/index.ts"],
+      "@transcodely/sdk/react": ["./src/react/index.ts"]
+    }
+  },
+  "include": ["examples/upload-node.ts", "examples/protected-playback-node.ts", "examples/react-uploader/*", "examples/env.d.ts"]
+}

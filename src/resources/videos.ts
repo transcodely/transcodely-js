@@ -64,7 +64,27 @@ import {
 
 import { Page } from "../pagination.js";
 import { watch } from "../streaming.js";
+import { VideoFailedError } from "../errors.js";
+import { verdict, waitFor, type Verdict, type WaitOptions } from "./wait.js";
 import type { CallOptions, Transport } from "../transport/transport.js";
+
+/** Statuses a video does not come back from to `ready`. */
+const VIDEO_FAILED = ["error", "archived", "deleted"];
+
+function judgeVideo(video: Video): Verdict<Video> {
+  if (video.status === "ready") return { done: video };
+  if (!VIDEO_FAILED.includes(video.status)) return undefined;
+  return verdict(
+    new VideoFailedError({
+      message: video.errorMessage ?? `Video ${video.id} is ${video.status}`,
+      video,
+    }),
+  );
+}
+
+async function* mapVideos(events: AsyncIterable<WatchVideoResponse>): AsyncIterable<Video | undefined> {
+  for await (const e of events) yield e.video;
+}
 
 export class Videos {
   constructor(private readonly transport: Transport) {}
@@ -210,6 +230,25 @@ export class Videos {
         signal: opts.signal,
         isHeartbeat: (event) => event.eventType === "heartbeat",
       },
+    );
+  }
+
+  /**
+   * Resolves with the video once it is `ready` to play. Rejects with
+   * `VideoFailedError` (carrying the video; its message is the video's
+   * `errorMessage`) when it is `error`, `archived` or `deleted`, and with
+   * `WaitTimeoutError` after `timeoutMs`. Follows the Watch stream, and polls
+   * `get` every `pollIntervalMs` when the stream cannot be used.
+   */
+  waitUntilReady(id: string, opts: WaitOptions = {}): Promise<Video> {
+    return waitFor<Video>(
+      {
+        what: `Video ${id}`,
+        watch: (signal) => mapVideos(this.watch(id, { signal })),
+        get: (signal) => this.get(id, { signal }),
+        judge: judgeVideo,
+      },
+      opts,
     );
   }
 
