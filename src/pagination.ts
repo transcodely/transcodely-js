@@ -45,13 +45,18 @@ export class Page<T> implements PromiseLike<PageContents<T>> {
     return this.fetch().then(onfulfilled ?? undefined, onrejected ?? undefined);
   }
 
-  /** Iterate items across every page automatically. */
+  /**
+   * Iterate items across every page automatically. The server's cursor is
+   * opaque: it is passed back exactly as received, never parsed or built.
+   */
   async *autoPage(): AsyncIterableIterator<T> {
     let cursor: string | undefined;
     while (true) {
       const page = await this.fetcher(cursor);
       for (const item of page.items) yield item;
-      if (!page.nextCursor) return;
+      // An empty cursor ends the walk. So does the cursor that was just sent
+      // coming back unchanged: following it would fetch the same page forever.
+      if (!page.nextCursor || page.nextCursor === cursor) return;
       cursor = page.nextCursor;
     }
   }

@@ -24,6 +24,7 @@ export {
   AuthenticationError,
   ConflictError,
   type FieldViolation,
+  IdempotentReplayError,
   InvalidRequestError,
   JobFailedError,
   NotFoundError,
@@ -32,6 +33,7 @@ export {
   RateLimitError,
   TranscodelyError,
   UploadAbortedError,
+  UploadAlreadyCreatedError,
   UploadError,
   VideoFailedError,
   WaitTimeoutError,
@@ -41,7 +43,7 @@ export {
   WebhookTimestampError,
 } from "./errors.js";
 
-export type { CallOptions, LogEvent } from "./transport/transport.js";
+export type { CallOptions, LogEvent, ResponseInfo } from "./transport/transport.js";
 export type { WaitOptions } from "./resources/wait.js";
 
 export { Page } from "./pagination.js";

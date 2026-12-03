@@ -71,6 +71,9 @@ import type { CallOptions, Transport } from "../transport/transport.js";
 /** Statuses a video does not come back from to `ready`. */
 const VIDEO_FAILED = ["error", "archived", "deleted"];
 
+/** Page size `videos.list` sends when the caller sets none (the default the other lists use). */
+const DEFAULT_VIDEO_PAGE_SIZE = 20;
+
 function judgeVideo(video: Video): Verdict<Video> {
   if (video.status === "ready") return { done: video };
   if (!VIDEO_FAILED.includes(video.status)) return undefined;
@@ -179,10 +182,17 @@ export class Videos {
     return res.video!;
   }
 
-  /** List videos. Uses `page_size` / `page_token` instead of standard pagination. */
+  /**
+   * List videos. Uses `pageSize` / `pageToken` instead of standard pagination.
+   * `pageSize` is 1 to 100 and defaults to 20 when omitted. `.autoPage()` passes the server's `nextPageToken` back unchanged
+   * and stops when it comes back empty.
+   */
   list(req: PartialMessage<ListVideosRequest> = {}, opts?: CallOptions): Page<Video> {
     return new Page<Video>(async (cursor) => {
       const proto = new ListVideosRequest(req);
+      // A plain int32 validated `gte: 1`: the proto3 zero of an unset field
+      // would be refused, so an unset page size is sent as 20.
+      if (!proto.pageSize) proto.pageSize = DEFAULT_VIDEO_PAGE_SIZE;
       if (cursor !== undefined) proto.pageToken = cursor;
       const res = await this.transport.unary(
         VideoService,
@@ -317,7 +327,7 @@ export class Videos {
    * AI captions, without transcribing again. Returns the TranscriptInsights
    * entry in "pending"; it also appears on `video.insights`, and
    * `video.insights.ready` or `video.insights.failed` fires when it finishes.
-   * Billed EUR 0.02 per video plus EUR 0.005 per minute of source, charged
+   * Billed EUR 0.05 per video plus EUR 0.005 per minute of source, charged
    * only when the insights become ready.
    *
    * While an entry for the same video and language is pending, the call

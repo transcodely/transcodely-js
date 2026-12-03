@@ -28,6 +28,7 @@ import {
   APIError,
   AuthenticationError,
   ConflictError,
+  IdempotentReplayError,
   InvalidRequestError,
   NotFoundError,
   PermissionError,
@@ -86,7 +87,13 @@ export function mapHttpError({ status, body, headers }: MapArgs): TranscodelyErr
   if (status === 401) return new AuthenticationError(opts);
   if (status === 403) return new PermissionError(opts);
   if (status === 404) return new NotFoundError(opts);
-  if (status === 409) return new ConflictError(opts);
+  if (status === 409) {
+    const replay = headers.get("idempotent-replay");
+    if (replay && replay !== "in-flight") {
+      return new IdempotentReplayError({ ...opts, resourceIds: resourceIds(headers) });
+    }
+    return new ConflictError(opts);
+  }
   if (status === 412) return new PreconditionError(opts);
   if (status === 422) return new InvalidRequestError(opts);
   if (status === 429) {
@@ -103,6 +110,22 @@ export function connectionError(cause: unknown, message?: string): APIConnection
   const msg =
     message ?? (cause instanceof Error ? cause.message : "network request failed");
   return new APIConnectionError({ message: msg, cause });
+}
+
+/**
+ * The created resources' ids an `already_exists` replay names, as Connect error
+ * metadata (`video-id`, `upload-id`, …), which a unary call receives as
+ * response headers. `x-` headers (`x-request-id`, proxies' own) are not ids of
+ * anything the call created.
+ */
+function resourceIds(headers: Headers): Record<string, string> {
+  const ids: Record<string, string> = {};
+  headers.forEach((value, name) => {
+    if (/^[a-z0-9]+(-[a-z0-9]+)*-id$/.test(name) && !name.startsWith("x-") && /^[\w.-]+$/.test(value)) {
+      ids[name] = value;
+    }
+  });
+  return ids;
 }
 
 const ERROR_DETAILS_TYPE = "transcodely.v1.ErrorDetails";

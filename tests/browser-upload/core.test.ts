@@ -688,3 +688,46 @@ function trackedStore() {
   };
   return { store, live };
 }
+
+describe("storage redirects", () => {
+  it("part PUTs ask fetch not to follow a redirect", async () => {
+    const backend = fakeBackend();
+    const modes: (RequestRedirect | undefined)[] = [];
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      if (String(input).startsWith("https://storage.test")) modes.push(init?.redirect);
+      return backend.fetch(input, init);
+    };
+    await createUpload(makeFile(8), { ...setup(backend).options, fetch }).start();
+    expect(modes).toEqual(["manual", "manual"]);
+  });
+
+  it.each([
+    ["a 307", () => new Response(null, { status: 307, headers: { location: "https://elsewhere.test/x?sig=1" } })],
+    [
+      "an opaque redirect",
+      () => {
+        const res = new Response(null, { status: 200 });
+        Object.defineProperty(res, "type", { value: "opaqueredirect" });
+        Object.defineProperty(res, "status", { value: 0 });
+        return res;
+      },
+    ],
+  ])("%s from storage fails the part without a retry", async (_name, answer) => {
+    const backend = fakeBackend();
+    let puts = 0;
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      if (String(input).startsWith("https://storage.test")) {
+        puts++;
+        return Promise.resolve(answer());
+      }
+      return backend.fetch(input, init);
+    };
+    const upload = createUpload(makeFile(4), { ...setup(backend, { retries: 3 }).options, fetch });
+    const err = await upload.start().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TranscodelyUploadError);
+    expect((err as TranscodelyUploadError).code).toBe("storage_error");
+    expect((err as TranscodelyUploadError).message).toMatch(/redirect/i);
+    expect((err as TranscodelyUploadError).message).not.toContain("elsewhere.test");
+    expect(puts).toBe(1);
+  });
+});

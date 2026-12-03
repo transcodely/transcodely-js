@@ -23,20 +23,31 @@ export interface PlayerUrlOptions {
   /**
    * The player's origin, when it is not `https://play.transcodely.com`. A
    * token is only ever sent to the default origin or to this one, never to
-   * another host a `src` names.
+   * another host a `src` names. That makes `origin` exactly as trusted as the
+   * token source: whoever sets it receives the viewer's playback token, so
+   * set it from your own code or config, never from page input.
    */
   origin?: string;
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Parses an absolute https URL (http only on localhost); anything else is a TypeError. */
+/**
+ * Parses an absolute https URL (http only on localhost) with no user name or
+ * password in it; anything else is a TypeError.
+ */
 function safeUrl(value: string, what: string): URL {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new TypeError(`Transcodely player: ${what} must be an absolute https URL`);
+  }
+  // A user name or password in the URL would ride along on every request the
+  // iframe makes (and sit in its src for any script to read). Refused, and
+  // not quoted back.
+  if (url.username || url.password) {
+    throw new TypeError(`Transcodely player: ${what} must not contain a user name or password`);
   }
   if (url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname))) return url;
   throw new TypeError(`Transcodely player: ${what} must be an https URL (http only on localhost), got ${url.protocol}`);
@@ -47,8 +58,9 @@ const VIDEO_ID = /^[A-Za-z0-9_-]+$/;
 /**
  * Builds the URL of the hosted player page, for an iframe's `src`. Throws a
  * TypeError for a `src` or `origin` that is not https (http is allowed on
- * localhost), and for a `token` bound for a host other than the default
- * player origin or the `origin` you set.
+ * localhost) or that carries a user name or password, and for a `token`
+ * bound for a host other than the default player origin or the `origin` you
+ * set.
  */
 export function playerUrl(options: PlayerUrlOptions): string {
   const origin = safeUrl(options.origin ?? DEFAULT_PLAYER_ORIGIN, "origin").origin;

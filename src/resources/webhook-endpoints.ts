@@ -76,7 +76,7 @@ export class WebhookEndpoints {
   }
 
   list(
-    req: PartialMessage<ListWebhookEndpointsRequest>,
+    req: PartialMessage<ListWebhookEndpointsRequest> = {},
     opts?: CallOptions,
   ): Page<WebhookEndpoint> {
     return new Page<WebhookEndpoint>(async (cursor) => {

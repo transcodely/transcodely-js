@@ -21,7 +21,7 @@ import { Uploads } from "./resources/uploads.js";
 import { Users } from "./resources/users.js";
 import { Videos } from "./resources/videos.js";
 import { WebhookEndpoints } from "./resources/webhook-endpoints.js";
-import { Transport, type TransportConfig } from "./transport/transport.js";
+import { Transport, type ResponseInfo, type TransportConfig } from "./transport/transport.js";
 import { Webhooks } from "./webhooks/index.js";
 
 export interface TranscodelyConfig extends TransportConfig {}
@@ -53,9 +53,22 @@ export class Transcodely {
     this.transport = new Transport(config);
   }
 
-  /** ID of the most recent successful or failed request, Stripe-style. */
+  /**
+   * `req_…` ID of the most recent request that got an answer, successful or
+   * failed, from its `X-Request-Id` header. Treat it as opaque. Undefined only
+   * before the first answer (a call that never reached the API has none).
+   */
   get lastRequestId(): string | undefined {
     return this.transport.lastRequestId;
+  }
+
+  /**
+   * Metadata of the most recent HTTP response: its request id, status, and
+   * whether it was an idempotent replay of an earlier call with the same
+   * Idempotency-Key (`idempotentReplayed`). Undefined before the first one.
+   */
+  get lastResponse(): ResponseInfo | undefined {
+    return this.transport.lastResponse;
   }
 
   get jobs(): Jobs {

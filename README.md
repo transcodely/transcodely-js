@@ -65,7 +65,7 @@ or subscribe to the `video.ready` webhook.
 
 Pass `autoCaptions: true` to generate captions inline with the transcode, and
 add `autoInsights: true` to also run AI insights over those captions (requires
-`autoCaptions`; EUR 0.02 per video + EUR 0.005 per source minute on top of
+`autoCaptions`; EUR 0.05 per video + EUR 0.005 per source minute on top of
 captions).
 
 **The app does not need managed hosting turned on first.** An app that has never
@@ -112,10 +112,20 @@ orphaned multipart uploads, so an abandoned one would cost storage forever.
 **Limits and errors.** The platform ceiling is 5 GB; an empty file or one over
 the ceiling is refused before the first request. Transfer failures throw
 `UploadError` (`UploadAbortedError` when your `signal` fired); everything the
-API itself refuses keeps its usual error class.
+API itself refuses keeps its usual error class. An error never contains a
+presigned URL: a storage failure names only the storage host. Storage PUTs do
+not follow redirects; a redirect fails the part.
+
+If the call that opens the upload reached the API but its answer was lost, the
+SDK's retry cannot get that answer back (it holds the presigned URLs, which the
+API never stores for replay). From API 5.53.1 that throws
+`UploadAlreadyCreatedError`, an `UploadError` whose `videoId` (and `uploadId`
+for a multipart upload) name what the first attempt created, so you can delete
+that video or abort its upload instead of leaving it in `uploading`. Older API
+versions answer with a plain `ConflictError` instead.
 
 ```ts
-import { UploadAbortedError, UploadError } from "@transcodely/sdk";
+import { UploadAbortedError, UploadAlreadyCreatedError, UploadError } from "@transcodely/sdk";
 ```
 
 Need finer control? The individual RPCs are still there on `client.videos`
@@ -283,7 +293,7 @@ Jobs carry the same data on `job.subtitleResults[i].transcriptRenditions` and
 tell you when an insights pass finishes.
 
 A hosted video that already has AI captions can get insights without
-transcribing again (EUR 0.02 per video + EUR 0.005 per source minute, charged
+transcribing again (EUR 0.05 per video + EUR 0.005 per source minute, charged
 only when ready):
 
 ```ts
@@ -420,6 +430,14 @@ only on `localhost`); anything else (`javascript:`, `data:`, a relative or
 protocol-relative URL) is refused and nothing loads. A token is only ever sent
 to `https://play.transcodely.com` or to the `origin` you set yourself, never to
 another host named by a `src`: a `src` on another host with a token is refused.
+A `src` or `origin` with a user name or password in it (`https://user:pass@…`)
+is refused too.
+
+Treat `origin` (the `origin` attribute on `<transcodely-player>`) as exactly as
+trusted as `tokenUrl` / `token-url`: the token is fetched from one and sent to
+the other, so whoever can set either can receive a viewer's playback token. Set
+both from your own code or templates, never from URL parameters or other page
+input.
 
 A private video, or viewer progress, needs a playback token (see
 [Protected playback](#protected-playback)). Mint it on your server; never put a
@@ -1075,15 +1093,16 @@ The hierarchy:
 | `PermissionError` | 403 | Authenticated but forbidden |
 | `NotFoundError` | 404 | Resource doesn't exist |
 | `ConflictError` | 409 | Idempotency conflict, slug taken |
+| `IdempotentReplayError` | 409 | A `ConflictError`: a retried write already succeeded and its answer was not kept; `resourceIds` names what it created |
 | `RateLimitError` | 429 | Carries `retryAfterMs` |
 | `InvalidRequestError` | 400 | Carries `errors` (`FieldViolation[]`) |
 | `PreconditionError` | 400 (`failed_precondition`) | Wrong state (e.g. job not cancelable, `billing_past_due`) |
 
-Every error carries `code`, `httpStatus` and `raw` for debugging, and `requestId` when the API sent one.
+Every error carries `code`, `httpStatus` and `raw` for debugging, and `requestId` whenever the API answered (only a call that never reached it, an `APIConnectionError`, has none).
 
 ## Pagination
 
-Every `list` method returns a `Page` you can either await for one page or auto-iterate:
+Every `list` method returns a `Page` you can either await for one page or auto-iterate. `.autoPage()` passes the server's cursor (`nextCursor`, or `nextPageToken` for videos and viewer progress) back exactly as received and stops when it comes back empty; treat cursors as opaque. `videos.list()` asks for 20 videos per page unless you set `pageSize` (1 to 100):
 
 ```ts
 // One page
@@ -1114,10 +1133,21 @@ Without one, the SDK generates a key per call.
 
 Every write method also sends an `Idempotency-Key` header, generated per call
 (or `opts.idempotencyKey`) and reused on the SDK's own retries, so a retry never
-runs the write twice. A retry whose first attempt landed gets either the
-original response or, from API versions that do not replay, a `ConflictError`
-(`already_exists`); on a conflict, re-fetch the resource. For `jobs.create`,
-calling it again with the same `idempotencyKey` field returns the job. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`,
+runs the write twice. A retry whose first attempt landed (same key, same
+request, same API key) gets:
+
+- from API 5.53.1, the first attempt's response, replayed;
+  `client.lastResponse.idempotentReplayed` is `true` for it. A response that
+  held a secret, a token or a signed URL is never stored, so its retry gets an
+  `IdempotentReplayError` (a `ConflictError`, `already_exists`) whose
+  `resourceIds` names what the first attempt created, such as
+  `{ "video-id": "vid_…" }`; `uploads.putFile` turns that into
+  `UploadAlreadyCreatedError`;
+- from older API versions, a `ConflictError` (`already_exists`) with no ids.
+
+On a conflict, re-fetch the resource. The same key with a different request
+body is always a `ConflictError`. For `jobs.create`, calling it again with the
+same `idempotencyKey` field returns the job. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`,
 `imports.exportMapping`) carry no key, and neither does
 `videos.createPlaybackToken` (a retry just mints a fresh token).
 `playbackSigningKeys.create` and `rotate` are not retried at all unless you
@@ -1178,13 +1208,16 @@ new Transcodely({
 
 ## Request IDs
 
-When the API answers with an `X-Request-Id` header, the SDK keeps the latest
-one in `client.lastRequestId` and puts it on every error as `err.requestId`.
-Quote it when you contact support. API versions that do not send the header
-leave both `undefined`.
+Every API response, successful or not, carries an `X-Request-Id` header
+(`req_…`). The SDK keeps the latest one in `client.lastRequestId` (and in
+`client.lastResponse.requestId`) and puts it on every error as `err.requestId`.
+Treat it as an opaque string and quote it when you contact support. It is
+`undefined` only when no answer arrived: before the first call, and on an
+`APIConnectionError`.
 
 ```ts
 console.log(client.lastRequestId);
+console.log(client.lastResponse); // { requestId, httpStatus, idempotentReplayed }
 
 try { await client.jobs.create(...); }
 catch (err) {
