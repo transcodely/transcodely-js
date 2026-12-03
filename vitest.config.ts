@@ -18,6 +18,7 @@ const sdkAliases = [
   { find: /^@transcodely\/sdk\/upload$/, replacement: at("./src/browser-upload/index.ts") },
   { find: /^@transcodely\/sdk\/upload\/server$/, replacement: at("./src/browser-upload/server.ts") },
   { find: /^@transcodely\/sdk\/react$/, replacement: at("./src/react/index.ts") },
+  { find: /^@transcodely\/sdk\/player$/, replacement: at("./src/player/index.ts") },
 ];
 
 /**

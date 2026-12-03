@@ -68,7 +68,7 @@ describe("the packed tarball", () => {
 
   it("ships the subpath builds and the stylesheet", () => {
     const paths = pack.files.map((f) => f.path);
-    for (const entry of ["upload/index", "upload/server", "react/index"]) {
+    for (const entry of ["upload/index", "upload/server", "react/index", "player/index", "player/element"]) {
       for (const ext of ["mjs", "cjs", "d.ts", "d.cts"]) expect(paths).toContain(`dist/${entry}.${ext}`);
     }
     expect(paths).toContain("dist/react/styles.css");
@@ -118,7 +118,79 @@ describe("@transcodely/sdk/upload and /upload/server without React", () => {
   });
 });
 
-const USAGE = `import { TranscodelyUploader, useTranscodelyUpload, type UploadResult } from "@transcodely/sdk/react";
+describe("@transcodely/sdk/player without React and without a DOM", () => {
+  // Node has no window, document or customElements: importing must not need
+  // them, and register() must decline quietly.
+  const PROBE = `console.log(JSON.stringify({
+      missing: ["Player", "TranscodelyPlayerError", "register", "playerUrl", "resolvePlayerSrc", "fetchPlayerToken", "refreshOnExpiry", "PLAYER_EVENTS"].filter((k) => !(k in p)),
+      registered: p.register() === undefined ? "no" : "yes",
+      url: p.playerUrl({ videoId: "vid_a", token: "ptk_x", start: 5 }),
+    }));`;
+  const expected = { missing: [], registered: "no", url: "https://play.transcodely.com/v/vid_a?token=ptk_x&t=5" };
+
+  it("imports as ESM, the element entry included", async () => {
+    const code = `import * as p from "@transcodely/sdk/player"; import "@transcodely/sdk/player/element"; ${PROBE}`;
+    expect(JSON.parse(await node(["--input-type=module", "-e", code]))).toEqual(expected);
+  });
+
+  it("requires as CommonJS, the element entry included", async () => {
+    const code = `const p = require("@transcodely/sdk/player"); require("@transcodely/sdk/player/element"); ${PROBE}`;
+    expect(JSON.parse(await node(["-e", code]))).toEqual(expected);
+  });
+
+  it("resolves @transcodely/sdk/react, which carries the player component, in both formats", async () => {
+    const code = `import { createRequire } from "node:module";
+      const r = createRequire(import.meta.url);
+      console.log(import.meta.resolve("@transcodely/sdk/react") + " " + r.resolve("@transcodely/sdk/react"));`;
+    const [esm, cjs] = (await node(["--input-type=module", "-e", code])).trim().split(" ");
+    expect(esm).toMatch(/node_modules\/@transcodely\/sdk\/dist\/react\/index\.mjs$/);
+    expect(cjs).toMatch(/node_modules\/@transcodely\/sdk\/dist\/react\/index\.cjs$/);
+  });
+});
+
+describe("@transcodely/sdk/react with React installed", () => {
+  // A second copy of the unpacked package, this time with React beside it.
+  let withReact: string;
+  beforeAll(async () => {
+    withReact = join(tmp, "app-react");
+    const dir = join(withReact, "node_modules", "@transcodely", "sdk");
+    await mkdir(dir, { recursive: true });
+    await exec("tar", ["-xzf", join(tmp, pack.filename), "-C", dir, "--strip-components=1"]);
+    await mkdir(join(withReact, "node_modules", "@bufbuild"), { recursive: true });
+    for (const [name, from] of [
+      ["@bufbuild/protobuf", "@bufbuild/protobuf"],
+      ["react", "react"],
+      ["react-dom", "react-dom"],
+    ] as const) {
+      await symlink(realpathSync(join(ROOT, "node_modules", from)), join(withReact, "node_modules", name));
+    }
+    await writeFile(join(withReact, "package.json"), JSON.stringify({ name: "app-react", private: true }));
+  });
+
+  const PROBE = `console.log(JSON.stringify([typeof m.TranscodelyPlayer, typeof m.useTranscodelyPlayer, typeof m.TranscodelyUploader]));`;
+
+  it("loads TranscodelyPlayer as ESM", async () => {
+    const { stdout } = await exec(
+      process.execPath,
+      ["--input-type=module", "-e", `import * as m from "@transcodely/sdk/react"; ${PROBE}`],
+      { cwd: withReact, env: { PATH: process.env.PATH ?? "" } },
+    );
+    expect(JSON.parse(stdout)).toEqual(["object", "function", "function"]);
+  });
+
+  it("loads TranscodelyPlayer as CommonJS", async () => {
+    const { stdout } = await exec(process.execPath, ["-e", `const m = require("@transcodely/sdk/react"); ${PROBE}`], {
+      cwd: withReact,
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    expect(JSON.parse(stdout)).toEqual(["object", "function", "function"]);
+  });
+});
+
+const USAGE = `import { TranscodelyPlayer, TranscodelyUploader, useTranscodelyPlayer, useTranscodelyUpload, type TranscodelyPlayerHandle, type UploadResult } from "@transcodely/sdk/react";
+import { Player, register, type PlayerEventMap, type TranscodelyPlayerElement } from "@transcodely/sdk/player";
+import "@transcodely/sdk/player/element";
+import { useRef } from "react";
 import { createUpload, type TranscodelyUploadError } from "@transcodely/sdk/upload";
 import { createUploadHandler } from "@transcodely/sdk/upload/server";
 
@@ -130,8 +202,30 @@ export function Page() {
   const done = (r: UploadResult) => r.videoId;
   const failed = (e: TranscodelyUploadError) => e.code;
   void [start, pause, resume, cancel, retry, createUpload];
+  const player = useRef<TranscodelyPlayerHandle>(null);
+  const own = useRef<HTMLIFrameElement>(null);
+  const client: Player | null = useTranscodelyPlayer(own, { onProgress: ({ percent }) => percent });
+  const el: TranscodelyPlayerElement | null = document.querySelector("transcodely-player");
+  el?.addEventListener("completed", (e) => e.detail.previously);
+  const done2 = (d: PlayerEventMap["completed"]) => d.threshold;
+  void [client, register, done2];
   return (
     <div>
+      <TranscodelyPlayer
+        ref={player}
+        videoId="vid_a"
+        tokenUrl="/api/token"
+        getToken={async () => "ptk_x"}
+        autoplay
+        start={30}
+        completeAt={0.8}
+        style={{ maxWidth: 800 }}
+        onReady={({ videoId, duration }) => videoId + duration}
+        onCompleted={({ percent, previously }) => (previously ? 0 : percent)}
+        onError={({ code }) => (code === "expired" ? 1 : 0)}
+      />
+      <button onClick={() => void player.current?.seek(10)}>seek</button>
+      <iframe ref={own} title="own" />
       <TranscodelyUploader
         endpoint="/api/transcodely/upload"
         accept="video/*"
@@ -325,5 +419,15 @@ describe.each([
     expect(res.ok).toBe(false);
     expect(res.out).toContain("page.tsx");
     expect(res.out).toMatch(/number.*string|endpoint/);
+  }, 60_000);
+
+  it("rejects a wrongly typed player prop", async () => {
+    const res = await typecheck(
+      reactTypes,
+      `import { TranscodelyPlayer } from "@transcodely/sdk/react";\nexport const x = <TranscodelyPlayer videoId="vid_a" onCompleted={(e: { nope: string }) => e} start="30" />;\n`,
+    );
+    expect(res.ok).toBe(false);
+    expect(res.out).toContain("page.tsx");
+    expect(res.out).toMatch(/nope|start/);
   }, 60_000);
 });

@@ -60,8 +60,23 @@
       "import": "./dist/react/index.mjs",
       "require": "./dist/react/index.cjs"
     },
-    "./react/styles.css": "./dist/react/styles.css"
+    "./react/styles.css": "./dist/react/styles.css",
+    "./player": {
+      "types": "./dist/player/index.d.ts",
+      "import": "./dist/player/index.mjs",
+      "require": "./dist/player/index.cjs"
+    },
+    "./player/element": {
+      "types": "./dist/player/element.d.ts",
+      "import": "./dist/player/element.mjs",
+      "require": "./dist/player/element.cjs"
+    }
   },
+  "sideEffects": [
+    "*.css",
+    "./dist/player/element.mjs",
+    "./dist/player/element.cjs"
+  ],
   "files": [
     "dist",
     "README.md",
@@ -76,7 +91,7 @@
     "build:watch": "tsup --watch",
     "typecheck": "tsc -p tsconfig.typecheck.json && tsc -p packages/cli/tsconfig.json",
     "test": "vitest run",
-    "lint": "eslint src packages/cli/src packages/cli/tests tests/react tests/package tests/browser-upload tsup.subpaths.config.ts scripts",
+    "lint": "eslint src packages/cli/src packages/cli/tests tests/react tests/player tests/package tests/browser-upload tsup.subpaths.config.ts scripts",
     "format": "prettier --write src",
     "prepare": "husky"
   },

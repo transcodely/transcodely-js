@@ -30,3 +30,20 @@ describe("the browser bundle budget", () => {
     expect(core + react).toBeLessThan(BUDGET);
   });
 });
+
+/**
+ * The player client, alone: what `import { Player } from "@transcodely/sdk/player"`
+ * or the custom element costs. Held to the budget the hosted `player.v1.js`
+ * script keeps (5 KB gzip).
+ */
+const PLAYER_BUDGET = 5120;
+
+describe("the player bundle budget", () => {
+  it(`keeps gzip(player/index.mjs) + gzip(player/element.mjs) under ${PLAYER_BUDGET} bytes`, async () => {
+    const player = await gzipped("player/index.mjs");
+    const element = await gzipped("player/element.mjs");
+    console.log(`player bundle: client ${player} B + element entry ${element} B gzip (budget ${PLAYER_BUDGET})`);
+    expect(player).toBeGreaterThan(0);
+    expect(player + element).toBeLessThan(PLAYER_BUDGET);
+  });
+});

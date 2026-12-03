@@ -405,6 +405,152 @@ await client.videos.update({ id: video.id, sourcePinned: true });
 and `retainedSourceCost`. `storageGbAvg` and `storageCost` cover the
 deliverables only.
 
+## Play a video
+
+The hosted player is an iframe on `https://play.transcodely.com/v/<video id>`.
+`@transcodely/sdk/player` and `@transcodely/sdk/react` embed it and control it
+from your page: promise-returning methods (`play`, `pause`, `seek`,
+`getCurrentTime`, `getPercentPlayed`, …) and typed events (`ready`, `play`,
+`pause`, `ended`, `seeked`, `timeupdate`, `progress`, `completed`, `error`).
+They speak the same message protocol as the `player.v1.js` script, with the
+same method and event names, and need no extra script. Both are browser-only
+at runtime but safe to import on a server; neither adds a dependency.
+
+A private video, or viewer progress, needs a playback token (see
+[Protected playback](#protected-playback)). Mint it on your server; never put a
+signing secret in the browser. Give the player a `tokenUrl` on your own site
+and it fetches a token before loading, and a fresh one when the token expires
+(resuming where the viewer was):
+
+```ts
+// Your server, e.g. a Next.js route handler at /api/playback-token.
+import { signPlaybackToken } from "@transcodely/sdk";
+
+export async function GET(request: Request) {
+  const user = await currentUser(request); // your own auth; check they may watch it
+  const videoId = new URL(request.url).searchParams.get("video")!;
+  const token = signPlaybackToken({
+    keyId: process.env.TRANSCODELY_PLAYBACK_KEY_ID!,
+    secret: process.env.TRANSCODELY_PLAYBACK_SECRET!,
+    videoId,
+    viewerId: user.id,
+  });
+  return Response.json({ token }); // or the bare token as text/plain
+}
+```
+
+### React
+
+```tsx
+"use client";
+import { useRef } from "react";
+import { TranscodelyPlayer, type TranscodelyPlayerHandle } from "@transcodely/sdk/react";
+
+export function Lesson({ videoId }: { videoId: string }) {
+  const player = useRef<TranscodelyPlayerHandle>(null);
+  return (
+    <>
+      <TranscodelyPlayer
+        ref={player}
+        videoId={videoId}
+        tokenUrl={`/api/playback-token?video=${videoId}`}
+        onProgress={({ seconds, percent }) => console.log(seconds, percent)}
+        onCompleted={({ previously }) => {
+          if (!previously) markLessonDone(videoId);
+        }}
+        onError={({ code }) => console.warn(code)}
+      />
+      <button onClick={() => player.current?.seek(90)}>Jump to 1:30</button>
+    </>
+  );
+}
+```
+
+Props: `videoId` or `src` (a full player URL such as `video.embedUrl`),
+`token` / `tokenUrl` / `getToken`, `autoplay` (always starts muted: browsers
+allow nothing else), `muted`, `loop`, `start` (seconds), `completeAt` (0.1 to
+1.0, the browser's `completed` threshold), `title`, `className`, `style`, and
+the `on…` events. With `token` or no token the iframe `src` is rendered on the
+server; with `tokenUrl` or `getToken` it is set after mount.
+`useTranscodelyPlayer(iframeRef, events)` attaches the same client to an
+iframe you render yourself. The component is a client component (`"use client"`).
+
+### Plain HTML
+
+```html
+<transcodely-player video-id="vid_a1b2c3d4e5f6g7" token-url="/api/playback-token?video=vid_a1b2c3d4e5f6g7"></transcodely-player>
+<button id="jump">Jump to 1:30</button>
+
+<script type="module">
+  // Bundled with your app (Vite, webpack, esbuild): defines <transcodely-player>.
+  import "@transcodely/sdk/player/element";
+
+  const el = document.querySelector("transcodely-player");
+  el.addEventListener("completed", (e) => console.log("played", e.detail.percent));
+  document.querySelector("#jump").onclick = () => el.seek(90);
+</script>
+```
+
+The element ships as a module for your bundler. On a page with no build step,
+load the hosted `https://play.transcodely.com/player.v1.js` script instead (see
+the course progress guide in the docs); it drives the same iframe.
+
+Attributes: `video-id` or `src`, `token`, `token-url`, `autoplay`, `muted`,
+`loop`, `start`, `complete-at`, `title`; set `el.getToken = async () => …` as a
+property for anything else. Events arrive as DOM events with the payload in
+`event.detail`. `import { register } from "@transcodely/sdk/player"` defines
+the element only when you call `register()`, under another tag if you like.
+
+### Vue
+
+```vue
+<!-- vite.config.ts: vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === "transcodely-player" } } }) -->
+<script setup lang="ts">
+import "@transcodely/sdk/player/element";
+defineProps<{ videoId: string }>();
+const onCompleted = (e: CustomEvent<{ percent: number }>) => console.log(e.detail.percent);
+</script>
+
+<template>
+  <transcodely-player :video-id="videoId" :token-url="`/api/playback-token?video=${videoId}`" @completed="onCompleted" />
+</template>
+```
+
+### Svelte
+
+```svelte
+<script lang="ts">
+  import "@transcodely/sdk/player/element";
+  export let videoId: string;
+</script>
+
+<transcodely-player
+  video-id={videoId}
+  token-url={`/api/playback-token?video=${videoId}`}
+  on:completed={(e) => console.log(e.detail.percent)}
+/>
+```
+
+### Without the element
+
+```ts
+import { Player, playerUrl } from "@transcodely/sdk/player";
+
+const iframe = document.querySelector("iframe")!;
+iframe.src = playerUrl({ videoId: "vid_a1b2c3d4e5f6g7", token, start: 30 });
+const player = new Player(iframe);
+player.on("completed", ({ percent, threshold }) => console.log(percent, threshold));
+await player.ready();
+await player.play(); // rejects with name "PlayRejected" if the browser blocks sound
+```
+
+Every method waits for the player to be ready and gives up after 10 seconds
+(`name: "TimeoutError"`); after `destroy()` calls reject with `DestroyedError`.
+Two players on one page stay independent: each accepts messages only from its
+own iframe and the player's origin. Events sent before the client attached are
+not replayed. In `timeupdate`, `percent` is `seconds / duration`; in the other
+events it is the share of the video actually played.
+
 ## Protected playback
 
 A playback token lets one viewer watch one video in the hosted player,
