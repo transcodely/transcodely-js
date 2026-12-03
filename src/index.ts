@@ -25,6 +25,7 @@ export {
   ConflictError,
   type FieldViolation,
   InvalidRequestError,
+  JobFailedError,
   NotFoundError,
   PermissionError,
   PreconditionError,
@@ -32,6 +33,8 @@ export {
   TranscodelyError,
   UploadAbortedError,
   UploadError,
+  VideoFailedError,
+  WaitTimeoutError,
   WebhookError,
   WebhookPayloadError,
   WebhookSignatureError,
@@ -39,6 +42,7 @@ export {
 } from "./errors.js";
 
 export type { CallOptions, LogEvent } from "./transport/transport.js";
+export type { WaitOptions } from "./resources/wait.js";
 
 export { Page } from "./pagination.js";
 

@@ -21,6 +21,9 @@
  * ```
  */
 
+import type { Job } from "./gen/transcodely/v1/job_pb.js";
+import type { Video } from "./gen/transcodely/v1/video_pb.js";
+
 export interface FieldViolation {
   field: string;
   description: string;
@@ -132,6 +135,35 @@ export class UploadError extends TranscodelyError {}
 
 /** The upload's `signal` fired. The multipart upload is aborted server-side. */
 export class UploadAbortedError extends UploadError {}
+
+/**
+ * Thrown by `client.jobs.waitUntilDone` when the job ends `failed`,
+ * `canceled` or `partial`. `code` is the job's `errorCode`; {@link job} is the
+ * job as last seen, to inspect its outputs.
+ */
+export class JobFailedError extends TranscodelyError {
+  readonly job: Job;
+  constructor(opts: TranscodelyErrorOptions & { job: Job }) {
+    super(opts);
+    this.job = opts.job;
+  }
+}
+
+/**
+ * Thrown by `client.videos.waitUntilReady` when the video ends `error`,
+ * `archived` or `deleted` instead of `ready`. The message is the video's
+ * `errorMessage` when it has one; {@link video} is the video as last seen.
+ */
+export class VideoFailedError extends TranscodelyError {
+  readonly video: Video;
+  constructor(opts: TranscodelyErrorOptions & { video: Video }) {
+    super(opts);
+    this.video = opts.video;
+  }
+}
+
+/** A `waitUntil…` helper gave up after its `timeoutMs`. Nothing was canceled. */
+export class WaitTimeoutError extends TranscodelyError {}
 
 /**
  * Base class for errors thrown by {@link Webhooks.constructEvent}. Unlike the

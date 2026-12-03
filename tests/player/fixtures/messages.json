@@ -1,0 +1,73 @@
+{
+  "$comment": "The hosted player's postMessage messages, one of each, in the shapes the Embed API reference documents (Videos API reference, 'Embed API'). The player page does not publish a fixture file; these are written from that reference and must change with it.",
+  "origin": "https://play.transcodely.com",
+  "src": "https://play.transcodely.com/v/vid_a1b2c3d4e5f6g7?token=ptk_x",
+  "commands": {
+    "seek": { "type": "transcodely:seek", "seconds": 42 },
+    "play": { "type": "transcodely:play" },
+    "pause": { "type": "transcodely:pause" },
+    "mute": { "type": "transcodely:mute" },
+    "unmute": { "type": "transcodely:unmute" },
+    "captions": { "type": "transcodely:captions", "language": "en" },
+    "captionsOff": { "type": "transcodely:captions", "language": null },
+    "getState": { "type": "transcodely:get-state" }
+  },
+  "events": {
+    "ready": {
+      "type": "transcodely:ready",
+      "videoId": "vid_a1b2c3d4e5f6g7",
+      "duration": 613,
+      "captions": [{ "language": "en", "label": "English" }, { "language": "bul", "label": "Български" }]
+    },
+    "state": {
+      "type": "transcodely:state",
+      "videoId": "vid_a1b2c3d4e5f6g7",
+      "currentTime": 12.5,
+      "duration": 613,
+      "paused": false,
+      "playing": true,
+      "ended": false,
+      "muted": true,
+      "autoplay": true,
+      "loop": false,
+      "captions": "en",
+      "percentPlayed": 0.02,
+      "ready": true,
+      "event": "play"
+    },
+    "stateTimeupdate": {
+      "type": "transcodely:state",
+      "videoId": "vid_a1b2c3d4e5f6g7",
+      "currentTime": 306.5,
+      "duration": 613,
+      "paused": false,
+      "playing": true,
+      "ended": false,
+      "muted": false,
+      "autoplay": false,
+      "loop": false,
+      "captions": null,
+      "percentPlayed": 0.3,
+      "ready": true,
+      "event": "timeupdate"
+    },
+    "progress": {
+      "type": "transcodely:progress",
+      "videoId": "vid_a1b2c3d4e5f6g7",
+      "seconds": 412.5,
+      "duration": 613,
+      "percent": 0.66
+    },
+    "completed": {
+      "type": "transcodely:completed",
+      "videoId": "vid_a1b2c3d4e5f6g7",
+      "percent": 0.91,
+      "threshold": 0.9,
+      "previously": false
+    },
+    "errorExpired": { "type": "transcodely:error", "videoId": "vid_a1b2c3d4e5f6g7", "code": "expired" },
+    "errorLoad": { "type": "transcodely:error", "videoId": "vid_a1b2c3d4e5f6g7", "code": "load_failed" },
+    "ackOk": { "type": "transcodely:ack", "request_id": "REQUEST_ID", "ok": true },
+    "ackPlayRejected": { "type": "transcodely:ack", "request_id": "REQUEST_ID", "ok": false, "error": "play_rejected" }
+  }
+}

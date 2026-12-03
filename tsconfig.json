@@ -20,7 +20,8 @@
     // source for type-checking.
     "paths": {
       "@transcodely/sdk": ["./src/index.ts"],
-      "@transcodely/sdk/upload": ["./src/browser-upload/index.ts"]
+      "@transcodely/sdk/upload": ["./src/browser-upload/index.ts"],
+      "@transcodely/sdk/player": ["./src/player/index.ts"]
     },
     "declaration": true,
     "declarationMap": true,

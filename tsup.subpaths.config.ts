@@ -11,7 +11,9 @@ type Plugin = NonNullable<Options["esbuildPlugins"]>[number];
  *
  *   @transcodely/sdk/upload         dist/upload/index.*   framework-free core
  *   @transcodely/sdk/upload/server  dist/upload/server.*  Request -> Response handler
- *   @transcodely/sdk/react          dist/react/index.*    hook + component ("use client")
+ *   @transcodely/sdk/react          dist/react/index.*    hooks + components ("use client")
+ *   @transcodely/sdk/player         dist/player/index.*   player client + custom element
+ *   @transcodely/sdk/player/element dist/player/element.* defines <transcodely-player> on import
  *   @transcodely/sdk/react/styles.css                     optional stylesheet, copied
  *
  * There is ONE copy of the core. The server and React builds reach it through
@@ -29,7 +31,11 @@ type Plugin = NonNullable<Options["esbuildPlugins"]>[number];
  */
 
 const CORE = resolve("src/browser-upload/index.ts");
-const CORE_PATTERN = new RegExp(`^${CORE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+const pattern = (path: string) => new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+const CORE_PATTERN = pattern(CORE);
+// The player client, imported by the React layer and the element entry by its
+// published name, so it too exists once.
+const PLAYER_PATTERN = pattern(resolve("src/player/index.ts"));
 
 const coreExternal: Plugin = {
   name: "core-external",
@@ -53,7 +59,16 @@ const shared: Options = {
   // tsup's treeshake re-bundles through rollup, which drops "use client".
   treeshake: false,
   minify: true,
-  external: ["@transcodely/sdk", "@transcodely/sdk/upload", "react", "react-dom", "react/jsx-runtime", CORE_PATTERN],
+  external: [
+    "@transcodely/sdk",
+    "@transcodely/sdk/upload",
+    "@transcodely/sdk/player",
+    "react",
+    "react-dom",
+    "react/jsx-runtime",
+    CORE_PATTERN,
+    PLAYER_PATTERN,
+  ],
   esbuildPlugins: [coreExternal],
   outExtension({ format }) {
     return { js: format === "esm" ? ".mjs" : ".cjs" };
@@ -63,6 +78,8 @@ const shared: Options = {
 export default defineConfig([
   { ...shared, entry: { index: "src/browser-upload/index.ts" }, outDir: "dist/upload", esbuildPlugins: [] },
   { ...shared, entry: { server: "src/browser-upload/server.ts" }, outDir: "dist/upload" },
+  { ...shared, entry: { index: "src/player/index.ts" }, outDir: "dist/player", esbuildPlugins: [] },
+  { ...shared, entry: { element: "src/player/define.ts" }, outDir: "dist/player", esbuildPlugins: [] },
   {
     ...shared,
     entry: { index: "src/react/index.ts" },

@@ -67,11 +67,11 @@ describe.each(["index.mjs", "index.cjs"])("dist/%s", (file) => {
     expect(code).not.toContain("The CLI sends no telemetry");
   });
 
-  it("contains no browser-upload or React source", async () => {
+  it("contains no browser-upload, player or React source", async () => {
     const map = JSON.parse(await readFile(join(ROOT, "dist", `${file}.map`), "utf8")) as {
       sources: string[];
     };
-    expect(map.sources.filter((s) => /browser-upload|src\/react\/|node_modules\/react/.test(s))).toEqual([]);
+    expect(map.sources.filter((s) => /browser-upload|src\/player\/|src\/react\/|node_modules\/react/.test(s))).toEqual([]);
   });
 });
 
@@ -85,7 +85,10 @@ describe.each(["index.mjs", "index.cjs"])("dist/%s", (file) => {
 const SUBPATH_IMPORTS: Record<string, string[]> = {
   "upload/index": [],
   "upload/server": ["@transcodely/sdk/upload"],
-  "react/index": ["@transcodely/sdk/upload", "react", "react/jsx-runtime"],
+  "react/index": ["@transcodely/sdk/player", "@transcodely/sdk/upload", "react", "react/jsx-runtime"],
+  // The player client imports nothing; the element entry only registers it.
+  "player/index": [],
+  "player/element": ["@transcodely/sdk/player"],
 };
 
 describe.each(Object.keys(SUBPATH_IMPORTS))("dist/%s", (entry) => {
@@ -98,11 +101,18 @@ describe.each(Object.keys(SUBPATH_IMPORTS))("dist/%s", (entry) => {
     const code = await readFile(join(ROOT, "dist", `${entry}.${ext}`), "utf8");
     // Nothing reaches back into src/ or a sibling file.
     expect(moduleSpecifiers(code).filter((s) => s.startsWith("."))).toEqual([]);
-    if (entry !== "upload/index") {
+    if (entry !== "upload/index" && entry !== "player/index") {
       // The core's declarations live once, in dist/upload/index.d.ts.
       expect(code).not.toMatch(/declare class TranscodelyUploadError|interface UploadRecord\b/);
       for (const s of moduleSpecifiers(code)) {
-        expect(["@bufbuild/protobuf", "@transcodely/sdk", "@transcodely/sdk/upload", "react", "react/jsx-runtime"]).toContain(s);
+        expect([
+          "@bufbuild/protobuf",
+          "@transcodely/sdk",
+          "@transcodely/sdk/upload",
+          "@transcodely/sdk/player",
+          "react",
+          "react/jsx-runtime",
+        ]).toContain(s);
       }
     }
   });
@@ -115,6 +125,14 @@ describe("the React and server bundles", () => {
       // MAX_FILE_SIZE is the core's own constant; a bundled core would inline it.
       expect(code).not.toContain("5368709120");
       expect(code).not.toMatch(/react\.(transitional\.)?element|__SECRET_INTERNALS|__CLIENT_INTERNALS/);
+    }
+  });
+
+  it.each(["react/index", "player/element"])("carry no copy of the player client (%s)", async (entry) => {
+    for (const ext of ["mjs", "cjs", "d.ts", "d.cts"]) {
+      const code = await readFile(join(ROOT, "dist", `${entry}.${ext}`), "utf8");
+      // The client's own protocol strings and class declaration live once, in dist/player/index.*.
+      expect(code).not.toMatch(/transcodely:get-state|declare class Player\b|declare class TranscodelyPlayerError/);
     }
   });
 
@@ -188,9 +206,18 @@ describe("package.json", () => {
     expect(pkg.exports["./upload/server"]).toEqual(entry("upload", "server"));
     expect(pkg.exports["./react"]).toEqual(entry("react", "index"));
     expect(pkg.exports["./react/styles.css"]).toBe("./dist/react/styles.css");
-    for (const key of ["./upload", "./upload/server", "./react"]) {
+    expect(pkg.exports["./player"]).toEqual(entry("player", "index"));
+    expect(pkg.exports["./player/element"]).toEqual(entry("player", "element"));
+    for (const key of ["./upload", "./upload/server", "./react", "./player", "./player/element"]) {
       expect(Object.keys(pkg.exports[key] as object)[0]).toBe("types");
     }
+  });
+
+  // Bundlers may drop any module whose exports go unused, except these: the
+  // stylesheet and the entry that defines <transcodely-player> on import.
+  it("declares exactly its side-effectful files", async () => {
+    const pkg = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8")) as { sideEffects: string[] };
+    expect(pkg.sideEffects).toEqual(["*.css", "./dist/player/element.mjs", "./dist/player/element.cjs"]);
   });
 
   it("takes React as an optional peer, never a dependency", async () => {

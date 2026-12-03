@@ -9,3 +9,13 @@ export type {
   UploadState,
   UploadStore,
 } from "../browser-upload/index.js";
+export { TranscodelyPlayer } from "./player/player.js";
+export type { TranscodelyPlayerHandle, TranscodelyPlayerProps } from "./player/player.js";
+export { useTranscodelyPlayer } from "./player/use-player.js";
+export type { TranscodelyPlayerEvents } from "./player/use-player.js";
+export type {
+  PlayerCompletedEvent,
+  PlayerErrorEvent,
+  PlayerPlaybackEvent,
+  PlayerReadyEvent,
+} from "@transcodely/sdk/player";

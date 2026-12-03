@@ -24,7 +24,7 @@ export const ARTIFACTS = [
   join(ROOT, "dist", "index.mjs"),
   join(ROOT, "dist", "index.cjs"),
   join(ROOT, "dist", "bin", "transcodely.mjs"),
-  ...["upload/index", "upload/server", "react/index"].flatMap((entry) =>
+  ...["upload/index", "upload/server", "react/index", "player/index", "player/element"].flatMap((entry) =>
     ["mjs", "cjs", "d.ts", "d.cts"].map((ext) => join(ROOT, "dist", `${entry}.${ext}`)),
   ),
   join(ROOT, "dist", "react", "styles.css"),

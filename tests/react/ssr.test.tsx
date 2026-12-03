@@ -2,7 +2,7 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { TranscodelyUploader, useTranscodelyUpload } from "../../src/react/index.js";
+import { TranscodelyPlayer, TranscodelyUploader, useTranscodelyUpload } from "../../src/react/index.js";
 
 function Headless() {
   const { state, progress } = useTranscodelyUpload({ endpoint: "/api/upload" });
@@ -34,5 +34,19 @@ describe("server rendering", () => {
 
   it("renders the hook idle", () => {
     expect(renderToString(<Headless />)).toBe("<span>idle<!-- --> <!-- -->0</span>");
+  });
+});
+
+describe("server rendering the player", () => {
+  it("renders the iframe with its src when the token is known", () => {
+    const html = renderToString(<TranscodelyPlayer videoId="vid_a" token="ptk_x" autoplay />);
+    expect(html).toContain('src="https://play.transcodely.com/v/vid_a?token=ptk_x&amp;autoplay=1"');
+    expect(html).toContain('data-transcodely-player=""');
+  });
+
+  it("renders the iframe without a src when the token is fetched in the browser", () => {
+    const html = renderToString(<TranscodelyPlayer videoId="vid_a" tokenUrl="/api/token" />);
+    expect(html).toContain("<iframe");
+    expect(html).not.toContain("src=");
   });
 });
