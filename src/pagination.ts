@@ -14,6 +14,8 @@
  * still expose the same surface.
  */
 
+import { APIError } from "./errors.js";
+
 export interface PageContents<T> {
   items: T[];
   nextCursor: string | undefined;
@@ -45,13 +47,29 @@ export class Page<T> implements PromiseLike<PageContents<T>> {
     return this.fetch().then(onfulfilled ?? undefined, onrejected ?? undefined);
   }
 
-  /** Iterate items across every page automatically. */
+  /**
+   * Iterate items across every page automatically. The server's cursor is
+   * opaque: it is passed back exactly as received, never parsed or built.
+   * Throws an `APIError` with code `pagination_cursor_repeated` if the server
+   * returns a cursor it already returned in this walk.
+   */
   async *autoPage(): AsyncIterableIterator<T> {
     let cursor: string | undefined;
+    const seen = new Set<string>();
     while (true) {
       const page = await this.fetcher(cursor);
       for (const item of page.items) yield item;
       if (!page.nextCursor) return;
+      // A cursor already returned in this walk (the same one again, or a
+      // cycle A → B → A) would fetch the same pages forever.
+      if (seen.has(page.nextCursor)) {
+        throw new APIError({
+          message:
+            "the API returned a page cursor it had already returned in this walk; stopping instead of fetching the same pages again",
+          code: "pagination_cursor_repeated",
+        });
+      }
+      seen.add(page.nextCursor);
       cursor = page.nextCursor;
     }
   }

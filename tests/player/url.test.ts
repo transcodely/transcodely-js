@@ -119,6 +119,28 @@ describe("playerUrl refuses unsafe destinations", () => {
     expect(() => playerUrl({ videoId: "vid_a", origin })).toThrow(TypeError);
   });
 
+  it.each([
+    ["user and password", "https://alice:hunter2@play.transcodely.com/v/vid_a"],
+    ["user only", "https://alice@play.transcodely.com/v/vid_a"],
+    ["empty user with password", "https://:hunter2@play.transcodely.com/v/vid_a"],
+  ])("refuses a src carrying credentials (%s), without echoing them", (_label, src) => {
+    for (const opts of [{ src }, { src, token: "ptk_x" }]) {
+      let err: unknown;
+      try {
+        playerUrl(opts);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(TypeError);
+      expect(String(err)).not.toContain("hunter2");
+      expect(String(err)).not.toContain("alice");
+    }
+  });
+
+  it("refuses an origin carrying credentials", () => {
+    expect(() => playerUrl({ videoId: "vid_a", origin: "https://alice:hunter2@player.example.com" })).toThrow(TypeError);
+  });
+
   it("allows http only for local development", () => {
     expect(playerUrl({ src: "http://localhost:8080/v/vid_a" })).toBe("http://localhost:8080/v/vid_a");
     expect(playerUrl({ src: "http://127.0.0.1:8080/v/vid_a" })).toBe("http://127.0.0.1:8080/v/vid_a");

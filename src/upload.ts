@@ -14,7 +14,7 @@
 import type { PartialMessage } from "@bufbuild/protobuf";
 
 import type { HighlightsConfig, UploadPart, Video } from "./gen/transcodely/v1/video_pb.js";
-import { UploadAbortedError, UploadError } from "./errors.js";
+import { IdempotentReplayError, UploadAbortedError, UploadAlreadyCreatedError, UploadError } from "./errors.js";
 
 /** Smallest part S3 accepts, except for the final part (5 MiB). */
 export const MIN_PART_SIZE = 5 * 1024 * 1024;
@@ -102,7 +102,7 @@ export interface PutFileOptions {
   preset?: string;
   hoverPreviews?: boolean;
   autoCaptions?: boolean;
-  /** Also run AI insights over the inline captions (requires autoCaptions). EUR 0.02 per video + EUR 0.005 per source minute on top of captions. */
+  /** Also run AI insights over the inline captions (requires autoCaptions). EUR 0.05 per video + EUR 0.005 per source minute on top of captions. */
   autoInsights?: boolean;
   /** Cut highlight clips once the insights are ready (requires autoInsights): `{ enabled: true }`, other fields default. Billed as the clips' rendered minutes, no processing fee. */
   highlights?: PartialMessage<HighlightsConfig>;
@@ -511,15 +511,96 @@ interface PutPartArgs {
   signal: AbortSignal | undefined;
 }
 
+/**
+ * Where a presigned URL points, without what makes it a credential: scheme and
+ * host only. The query string carries the signature, and the path is not
+ * needed to tell which store failed.
+ */
+function storageLocation(url: URL): string {
+  return `${url.protocol}//${url.host}`;
+}
+
+/** Every `http(s)://…` in `text`, cut down to its scheme and host. */
+function redactUrls(text: string): string {
+  return text.replace(/\b(https?):\/\/[^\s"'<>()[\]{}]*/gi, (match) => {
+    try {
+      return `${storageLocation(new URL(match))}/…`;
+    } catch {
+      return "<storage URL>";
+    }
+  });
+}
+
+/**
+ * The error a failed storage request is reported as. A runtime's fetch error
+ * often names the request URL — in its message (Deno, Bun, Node's URL-parse
+ * failures), in an `input` or `url` property, or in a nested `cause` — and a
+ * presigned URL is a bearer credential. So the original is never kept: what
+ * survives is its messages, with every URL cut down to scheme and host, and a
+ * string `code` (ECONNRESET, UND_ERR_SOCKET, …). It is deliberately not an
+ * UploadError, so the part is retried like any network failure.
+ */
+function storageNetworkError(err: unknown, url: URL, raw: string): Error {
+  const messages: string[] = [];
+  let code: string | undefined;
+  const seen = new Set<unknown>();
+  for (let cur: unknown = err; cur && !seen.has(cur) && messages.length < 4; ) {
+    seen.add(cur);
+    const e = cur as { message?: unknown; code?: unknown; cause?: unknown };
+    if (typeof e.message === "string" && e.message && !messages.includes(e.message)) messages.push(e.message);
+    if (code === undefined && typeof e.code === "string") code = e.code;
+    cur = e.cause;
+  }
+  let text = messages.join(": ");
+  // The exact URL and query first (a raw space in the query would stop the
+  // pattern below part-way through the signature), then anything URL-shaped.
+  const query = raw.indexOf("?");
+  for (const secret of [raw, url.href, url.search, query >= 0 ? raw.slice(query) : ""]) {
+    if (secret.length > 1) text = text.split(secret).join("?…");
+  }
+  const detail = messages.length ? redactUrls(text) : "network request failed";
+  const out = new Error(`storage request to ${storageLocation(url)} failed: ${detail}`);
+  out.name = err instanceof Error && err.name !== "Error" ? err.name : "StorageRequestError";
+  if (code !== undefined) Object.assign(out, { code });
+  return out;
+}
+
 /** PUTs one part (or the whole file) and returns the unquoted ETag. */
 async function putBytes({ url, body, contentType, fetchImpl, signal }: PutPartArgs): Promise<string> {
-  const res = await fetchImpl(url, {
-    method: "PUT",
-    headers: { "content-type": contentType },
-    body: body as unknown as BodyInit,
-    ...(signal ? { signal } : {}),
-  });
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    // Not retryable (an UploadError with no status): the same URL would fail
+    // the same way. The URL itself is never quoted.
+    throw new UploadError({ message: "the API returned a presigned upload URL that is not a valid URL" });
+  }
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: "PUT",
+      headers: { "content-type": contentType },
+      body: body as unknown as BodyInit,
+      // A presigned URL answers for itself. Following a redirect would send
+      // the bytes to whatever host it names, so it fails the part instead.
+      redirect: "manual",
+      ...(signal ? { signal } : {}),
+    });
+  } catch (err) {
+    if (isAbort(err, signal)) throw err;
+    throw storageNetworkError(err, target, url);
+  }
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new UploadError({
+      message: `the storage endpoint answered the upload with a redirect${res.status ? ` (HTTP ${String(res.status)})` : ""}, which is not followed`,
+      ...(res.status ? { httpStatus: res.status } : {}),
+    });
+  }
   if (!res.ok) {
+    // The body (S3 answers with XML that can echo the signature) is discarded
+    // unread; only the status is reported.
+    await res.body?.cancel().catch(() => undefined);
     throw new UploadError({
       message:
         res.status === 403
@@ -682,10 +763,12 @@ export class UploadEngine {
     report: (bytes: number, parts: number) => void,
   ): Promise<Video> {
     const body = await src.readAll();
-    const created = await this.rpc.createUpload({
-      ...(meta as { appId?: string; filename: string; contentType: string }),
-      sizeBytes: BigInt(src.totalBytes),
-    });
+    const created = await this.rpc
+      .createUpload({
+        ...(meta as { appId?: string; filename: string; contentType: string }),
+        sizeBytes: BigInt(src.totalBytes),
+      })
+      .catch(alreadyCreated);
     const videoId = created.video?.id;
     if (!videoId) {
       throw new UploadError({ message: "CreateUpload returned no video" });
@@ -711,12 +794,14 @@ export class UploadEngine {
     totalParts: number,
     report: (bytes: number, parts: number) => void,
   ): Promise<Video> {
-    const started = await this.rpc.createMultipartUpload({
-      ...(meta as { appId?: string; filename: string; contentType: string }),
-      sizeBytes: BigInt(src.totalBytes),
-      totalParts,
-      partSizeBytes: BigInt(partSize),
-    });
+    const started = await this.rpc
+      .createMultipartUpload({
+        ...(meta as { appId?: string; filename: string; contentType: string }),
+        sizeBytes: BigInt(src.totalBytes),
+        totalParts,
+        partSizeBytes: BigInt(partSize),
+      })
+      .catch(alreadyCreated);
     const videoId = started.video?.id;
     if (!videoId || !started.uploadId) {
       throw new UploadError({ message: "CreateMultipartUpload returned no video or upload ID" });
@@ -845,6 +930,30 @@ export class UploadEngine {
       cause: last,
     });
   }
+}
+
+/**
+ * Rethrows a failed create call. When it is the API's `already_exists` answer
+ * to the SDK's own retry (the first attempt opened the upload, its answer was
+ * lost, and an answer holding presigned URLs is never replayed), it is
+ * rethrown as {@link UploadAlreadyCreatedError} naming the video the first
+ * attempt created, so the caller can clean it up instead of orphaning it.
+ */
+function alreadyCreated(err: unknown): never {
+  const videoId = err instanceof IdempotentReplayError ? err.resourceIds.videoId : undefined;
+  if (!videoId) throw err;
+  const replay = err as IdempotentReplayError;
+  const uploadId = replay.resourceIds.uploadId;
+  throw new UploadAlreadyCreatedError({
+    message: `the upload was opened (video ${videoId}) but the API's answer was lost, and it cannot be sent again because it holds presigned URLs; no bytes were sent. Delete that video or abort its upload, then upload again`,
+    videoId,
+    ...(uploadId ? { uploadId } : {}),
+    code: replay.code,
+    type: replay.type,
+    httpStatus: replay.httpStatus,
+    requestId: replay.requestId,
+    cause: err,
+  });
 }
 
 function requireVideo(video: Video | undefined, rpc: string): Video {

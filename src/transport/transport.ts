@@ -73,7 +73,23 @@ export interface LogEvent {
   attempt: number;
   status?: number;
   requestId?: string;
+  /** True when the API answered with the stored response of an earlier call with the same Idempotency-Key. */
+  idempotentReplayed?: boolean;
   error?: TranscodelyError;
+}
+
+/** What the API said about the most recent response, beside its body. */
+export interface ResponseInfo {
+  /** `req_…` from the `X-Request-Id` header. Treat it as opaque. */
+  requestId: string | undefined;
+  /** HTTP status of the response. */
+  httpStatus: number;
+  /**
+   * True when the API answered a retried write with the stored response of
+   * the first attempt (`Idempotent-Replayed: true`) instead of running it
+   * again. Always false for reads, and from APIs that do not replay.
+   */
+  idempotentReplayed: boolean;
 }
 
 export interface CallOptions {
@@ -104,6 +120,9 @@ export class Transport {
 
   /** ID of the most recent successful (or failed) request, Stripe-style. */
   lastRequestId: string | undefined;
+
+  /** The most recent HTTP response's metadata; undefined before the first one arrives. */
+  lastResponse: ResponseInfo | undefined;
 
   constructor(cfg: TransportConfig) {
     if (!cfg.apiKey) throw new Error("Transcodely: apiKey is required");
@@ -154,7 +173,7 @@ export class Transport {
         throw connectionError(err);
       }
       ac.cleanup();
-      this.lastRequestId = response.headers.get("x-request-id") ?? this.lastRequestId;
+      const info = this.record(response);
       this.emit({
         service: service.typeName,
         method: method.name,
@@ -162,6 +181,7 @@ export class Transport {
         durationMs: Date.now() - started,
         status: response.status,
         requestId: this.lastRequestId,
+        idempotentReplayed: info.idempotentReplayed,
       });
       const buf = new Uint8Array(await response.arrayBuffer());
       if (!response.ok) {
@@ -204,7 +224,7 @@ export class Transport {
       ac.cleanup();
       throw connectionError(err);
     }
-    this.lastRequestId = response.headers.get("x-request-id") ?? this.lastRequestId;
+    this.record(response);
 
     if (!response.ok) {
       ac.cleanup();
@@ -271,6 +291,19 @@ export class Transport {
     for (const [k, v] of Object.entries(this.defaultHeaders)) h.set(k, v);
     for (const [k, v] of Object.entries(opts.headers ?? {})) h.set(k, v);
     return h;
+  }
+
+  /** Keeps a response's request id and replay marker for `lastRequestId` / `lastResponse`. */
+  private record(response: Response): ResponseInfo {
+    const requestId = response.headers.get("x-request-id") ?? undefined;
+    this.lastRequestId = requestId ?? this.lastRequestId;
+    const info: ResponseInfo = {
+      requestId,
+      httpStatus: response.status,
+      idempotentReplayed: response.headers.get("idempotent-replayed")?.toLowerCase() === "true",
+    };
+    this.lastResponse = info;
+    return info;
   }
 
   private linkAbort(opts: CallOptions): { signal: AbortSignal; cleanup: () => void } {

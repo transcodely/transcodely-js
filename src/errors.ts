@@ -97,6 +97,28 @@ export class NotFoundError extends TranscodelyError {}
 export class ConflictError extends TranscodelyError {}
 
 /**
+ * 409 `already_exists` for a retried write whose first attempt already
+ * succeeded, when the API did not keep that first response to replay (it held
+ * a secret, a signed URL or another bearer link). The write is not run again;
+ * {@link resourceIds} names what the first attempt created, so it can be
+ * fetched instead of orphaned.
+ *
+ * Keys are camelCased like every wire field in this SDK: the API's metadata
+ * `video-id` and `upload-id` are `videoId` and `uploadId` here (the Python
+ * SDK's `video_id` / `upload_id`). Empty when the API sent none, and always
+ * empty in a browser calling the API directly, which cannot read those
+ * response headers (an API older than 5.53.1 sends no replay marker at
+ * all, and answers with a plain {@link ConflictError}).
+ */
+export class IdempotentReplayError extends ConflictError {
+  readonly resourceIds: Readonly<Record<string, string>>;
+  constructor(opts: TranscodelyErrorOptions & { resourceIds?: Record<string, string> }) {
+    super(opts);
+    this.resourceIds = Object.freeze({ ...(opts.resourceIds ?? {}) });
+  }
+}
+
+/**
  * 429 — rate-limited, or refused by a quota. {@link retryAfterMs} reflects the
  * `Retry-After` header.
  *
@@ -135,6 +157,26 @@ export class UploadError extends TranscodelyError {}
 
 /** The upload's `signal` fired. The multipart upload is aborted server-side. */
 export class UploadAbortedError extends UploadError {}
+
+/**
+ * The call that opens the upload succeeded on the API, but its answer was lost
+ * on the way back, and the SDK's retry was answered `already_exists` because
+ * that answer (it holds the presigned URLs) is never stored for replay. No
+ * bytes were sent. The video exists in `uploading` status: {@link videoId}
+ * names it, and {@link uploadId} the multipart upload when there is one, so
+ * you can delete the video (`client.videos.delete`) or abort the multipart
+ * upload instead of leaving it behind, then call `putFile` again. `cause` is
+ * the {@link IdempotentReplayError}.
+ */
+export class UploadAlreadyCreatedError extends UploadError {
+  readonly videoId: string;
+  readonly uploadId: string | undefined;
+  constructor(opts: TranscodelyErrorOptions & { videoId: string; uploadId?: string }) {
+    super(opts);
+    this.videoId = opts.videoId;
+    this.uploadId = opts.uploadId;
+  }
+}
 
 /**
  * Thrown by `client.jobs.waitUntilDone` when the job ends `failed`,

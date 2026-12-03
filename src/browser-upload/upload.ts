@@ -248,12 +248,20 @@ export function createUpload(file: File, o: CreateUploadOptions): Upload {
             x.send(body);
           })
         : (arm(STALL + body.size / 8),
-          f(url, { method: "PUT", body, signal: c.signal }).then((r) => ({ status: r.status, etag: r.headers.get("etag") })))));
+          // A part URL answers for itself: a redirect would send the bytes to
+          // another host, so it is not followed (XHR gives no such control).
+          f(url, { method: "PUT", body, signal: c.signal, redirect: "manual" }).then((r) => ({
+            status: r.type === "opaqueredirect" ? 0 : r.status,
+            etag: r.headers.get("etag"),
+          })))));
     } catch {
       throw new E("network", "The connection to storage was lost. Check your connection and try again.", undefined, true);
     } finally {
       clearTimeout(t);
       signal.removeEventListener("abort", kill);
+    }
+    if (!status || (status > 299 && status < 400)) {
+      throw new E("storage_error", "Storage answered a part with a redirect, which the uploader does not follow.", status || undefined);
     }
     if (status < 200 || status > 299) {
       throw new E("storage_error", `Storage refused a part (HTTP ${String(status)}).`, status, status === 403 || retryable(status));

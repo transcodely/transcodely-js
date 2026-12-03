@@ -8,6 +8,12 @@
  *
  * The class is built and defined only when `register()` runs, so importing
  * this module on a server (where there is no `HTMLElement`) does nothing.
+ *
+ * Trust: the `origin` attribute is as sensitive as `token-url`. `token-url` is
+ * fetched with the page's cookies, and the token it returns is sent to the
+ * player at `origin`, so whoever can set either attribute can receive a
+ * viewer's playback token. Set both from your own templates or code, never
+ * from URL parameters or other page input.
  */
 
 import { Player } from "./client.js";
