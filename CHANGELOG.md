@@ -4,6 +4,13 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.28](https://github.com/transcodely/transcodely-js/compare/v0.3.27...v0.3.28) (2026-12-03)
+
+
+### Features
+
+* add a player component, a custom element and wait helpers ([#118](https://github.com/transcodely/transcodely-js/issues/118)) ([6f56606](https://github.com/transcodely/transcodely-js/commit/6f566069d91fe2c398e071efbf5c6751425618bc))
+
 ## [0.3.27](https://github.com/transcodely/transcodely-js/compare/v0.3.26...v0.3.27) (2026-11-29)
 
 
