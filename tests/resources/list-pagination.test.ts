@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Transcodely } from "../../src/client.js";
+import { APIError } from "../../src/errors.js";
 import type { Page } from "../../src/pagination.js";
 
 /**
@@ -108,19 +109,23 @@ describe("every paginated list", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("stops instead of looping when the server repeats the cursor it was just sent", async () => {
-    const calls: Recorded[] = [];
-    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(new TextDecoder().decode(init!.body as Uint8Array)) as Record<string, unknown>;
-      calls.push({ path: String(input), body });
-      return new Response(JSON.stringify({ jobs: [{}], pagination: { next_cursor: "same" } }), {
+  it.each([
+    ["the cursor it was just sent", ["same", "same"]],
+    ["an earlier cursor (A, B, A)", ["A", "B", "A"]],
+  ])("throws pagination_cursor_repeated instead of looping when the server repeats %s", async (_label, cursors) => {
+    let n = 0;
+    const fetchImpl = (async () => {
+      const next = cursors[n++] ?? "";
+      return new Response(JSON.stringify({ jobs: [{}], pagination: { next_cursor: next } }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
     }) as typeof fetch;
     const client = new Transcodely({ apiKey: "ak_test", baseUrl: "https://api.example", fetchImpl, maxRetries: 0 });
-    expect(await drain(client.jobs.list())).toBe(2);
-    expect(calls).toHaveLength(2);
+    const err = await drain(client.jobs.list()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(APIError);
+    expect((err as APIError).code).toBe("pagination_cursor_repeated");
+    expect(n).toBe(cursors.length);
   });
 });
 

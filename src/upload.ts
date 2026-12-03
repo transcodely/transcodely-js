@@ -940,10 +940,10 @@ export class UploadEngine {
  * attempt created, so the caller can clean it up instead of orphaning it.
  */
 function alreadyCreated(err: unknown): never {
-  const videoId = err instanceof IdempotentReplayError ? err.resourceIds["video-id"] : undefined;
+  const videoId = err instanceof IdempotentReplayError ? err.resourceIds.videoId : undefined;
   if (!videoId) throw err;
   const replay = err as IdempotentReplayError;
-  const uploadId = replay.resourceIds["upload-id"];
+  const uploadId = replay.resourceIds.uploadId;
   throw new UploadAlreadyCreatedError({
     message: `the upload was opened (video ${videoId}) but the API's answer was lost, and it cannot be sent again because it holds presigned URLs; no bytes were sent. Delete that video or abort its upload, then upload again`,
     videoId,

@@ -22,6 +22,8 @@ import {
 import { MIN_PART_SIZE } from "../../src/upload.js";
 import { mapHttpError } from "../../src/transport/error-mapping.js";
 
+const UPLOAD_ID = `2~AbC-_dEf.gHi+jK/lMn=${"x".repeat(60)}`;
+
 interface Seen {
   method: string;
   key: string | null;
@@ -67,19 +69,35 @@ describe("already_exists replay metadata", () => {
       headers: new Headers({
         "idempotent-replay": "1",
         "video-id": "vid_a1b2c3d4e5f6g7",
-        "upload-id": "s3-upload-1",
+        // Ceph RGW multipart upload ids carry `~` (and can be long).
+        "upload-id": UPLOAD_ID,
         "x-request-id": "req_abc",
         "x-amz-cf-id": "not-a-resource",
+        "cf-request-id": "cf1",
+        "fly-request-id": "fly1",
+        "cf-ray-id": "ray1",
+        "edge-request-id": "edge1",
+        "upstream-trace-id": "tr1",
         "content-type": "application/json",
       }),
     });
     expect(err).toBeInstanceOf(IdempotentReplayError);
     expect(err).toBeInstanceOf(ConflictError);
+    // camelCase like every wire field in this SDK: `video-id` → `videoId`.
     expect((err as IdempotentReplayError).resourceIds).toEqual({
-      "video-id": "vid_a1b2c3d4e5f6g7",
-      "upload-id": "s3-upload-1",
+      videoId: "vid_a1b2c3d4e5f6g7",
+      uploadId: UPLOAD_ID,
     });
     expect(err.requestId).toBe("req_abc");
+  });
+
+  it("ignores id values that are empty, too long or not printable ASCII", () => {
+    const err = mapHttpError({
+      status: 409,
+      body: { code: "already_exists", message: "x" },
+      headers: new Headers({ "idempotent-replay": "1", "video-id": "v".repeat(257), "upload-id": "é1" }),
+    });
+    expect((err as IdempotentReplayError).resourceIds).toEqual({});
   });
 
   it("an already_exists without the replay marker stays a plain ConflictError (older API, slug taken)", () => {
@@ -159,7 +177,7 @@ describe("putFile when the create call's response was lost", () => {
         return connectError(409, "already_exists", {
           "idempotent-replay": "1",
           "video-id": "vid_lost",
-          "upload-id": "s3-up-lost",
+          "upload-id": UPLOAD_ID,
         });
       }
       throw new Error(`unexpected ${method}`);
@@ -169,7 +187,7 @@ describe("putFile when the create call's response was lost", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(UploadAlreadyCreatedError);
     expect((err as UploadAlreadyCreatedError).videoId).toBe("vid_lost");
-    expect((err as UploadAlreadyCreatedError).uploadId).toBe("s3-up-lost");
+    expect((err as UploadAlreadyCreatedError).uploadId).toBe(UPLOAD_ID);
   });
 
   it("an API that does not send the ids leaves the plain ConflictError as it was", async () => {

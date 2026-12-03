@@ -57,6 +57,7 @@ export class Transcodely {
    * `req_…` ID of the most recent request that got an answer, successful or
    * failed, from its `X-Request-Id` header. Treat it as opaque. Undefined only
    * before the first answer (a call that never reached the API has none).
+   * Last writer wins under concurrent calls; see `lastResponse`.
    */
   get lastRequestId(): string | undefined {
     return this.transport.lastRequestId;
@@ -66,6 +67,8 @@ export class Transcodely {
    * Metadata of the most recent HTTP response: its request id, status, and
    * whether it was an idempotent replay of an earlier call with the same
    * Idempotency-Key (`idempotentReplayed`). Undefined before the first one.
+   * Last writer wins: with calls running at the same time it can describe
+   * another call's response; a `logger`'s `LogEvent` is per call.
    */
   get lastResponse(): ResponseInfo | undefined {
     return this.transport.lastResponse;

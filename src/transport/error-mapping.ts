@@ -115,14 +115,23 @@ export function connectionError(cause: unknown, message?: string): APIConnection
 /**
  * The created resources' ids an `already_exists` replay names, as Connect error
  * metadata (`video-id`, `upload-id`, …), which a unary call receives as
- * response headers. `x-` headers (`x-request-id`, proxies' own) are not ids of
- * anything the call created.
+ * response headers. Keys are camelCased like every wire field in this SDK
+ * (`video-id` → `videoId`, `upload-id` → `uploadId`). Infrastructure headers
+ * that also end in `-id` are skipped: anything `x-`, `cf-` or `fly-`
+ * prefixed, and `…request-id`, `…trace-id`, `…ray-id`. A value is kept when
+ * it is 1 to 256 printable, non-space ASCII characters (multipart upload ids
+ * from S3-compatible stores carry `~`, `+`, `/`, `=`).
  */
 function resourceIds(headers: Headers): Record<string, string> {
   const ids: Record<string, string> = {};
   headers.forEach((value, name) => {
-    if (/^[a-z0-9]+(-[a-z0-9]+)*-id$/.test(name) && !name.startsWith("x-") && /^[\w.-]+$/.test(value)) {
-      ids[name] = value;
+    if (
+      /^[a-z0-9]+(-[a-z0-9]+)*-id$/.test(name) &&
+      !/^(x|cf|fly)-/.test(name) &&
+      !/(request|trace|ray)-id$/.test(name) &&
+      /^[\x21-\x7e]{1,256}$/.test(value)
+    ) {
+      ids[name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())] = value;
     }
   });
   return ids;

@@ -103,8 +103,11 @@ export class ConflictError extends TranscodelyError {}
  * {@link resourceIds} names what the first attempt created, so it can be
  * fetched instead of orphaned.
  *
- * Keys are the API's metadata names, e.g. `video-id` and `upload-id`. Empty
- * when the API sent none (an API older than 5.53.1 sends no replay marker at
+ * Keys are camelCased like every wire field in this SDK: the API's metadata
+ * `video-id` and `upload-id` are `videoId` and `uploadId` here (the Python
+ * SDK's `video_id` / `upload_id`). Empty when the API sent none, and always
+ * empty in a browser calling the API directly, which cannot read those
+ * response headers (an API older than 5.53.1 sends no replay marker at
  * all, and answers with a plain {@link ConflictError}).
  */
 export class IdempotentReplayError extends ConflictError {

@@ -114,7 +114,10 @@ the ceiling is refused before the first request. Transfer failures throw
 `UploadError` (`UploadAbortedError` when your `signal` fired); everything the
 API itself refuses keeps its usual error class. An error never contains a
 presigned URL: a storage failure names only the storage host. Storage PUTs do
-not follow redirects; a redirect fails the part.
+not follow redirects; a redirect fails the part. (The browser uploader in
+`@transcodely/sdk/upload` sends parts with `XMLHttpRequest` for byte progress,
+and XHR follows redirects with no way to turn that off; only its `fetch`
+fallback refuses them.)
 
 If the call that opens the upload reached the API but its answer was lost, the
 SDK's retry cannot get that answer back (it holds the presigned URLs, which the
@@ -1102,7 +1105,9 @@ Every error carries `code`, `httpStatus` and `raw` for debugging, and `requestId
 
 ## Pagination
 
-Every `list` method returns a `Page` you can either await for one page or auto-iterate. `.autoPage()` passes the server's cursor (`nextCursor`, or `nextPageToken` for videos and viewer progress) back exactly as received and stops when it comes back empty; treat cursors as opaque. `videos.list()` asks for 20 videos per page unless you set `pageSize` (1 to 100):
+Every `list` method returns a `Page` you can either await for one page or auto-iterate. `.autoPage()` passes the server's cursor (`nextCursor`, or `nextPageToken` for videos and viewer progress) back exactly as received and stops when it comes back empty; treat cursors as opaque. A cursor the
+server already returned in the same walk throws an `APIError` with code
+`pagination_cursor_repeated` rather than fetching the same pages again. `videos.list()` asks for 20 videos per page unless you set `pageSize` (1 to 100):
 
 ```ts
 // One page
@@ -1140,13 +1145,20 @@ request, same API key) gets:
   `client.lastResponse.idempotentReplayed` is `true` for it. A response that
   held a secret, a token or a signed URL is never stored, so its retry gets an
   `IdempotentReplayError` (a `ConflictError`, `already_exists`) whose
-  `resourceIds` names what the first attempt created, such as
-  `{ "video-id": "vid_…" }`; `uploads.putFile` turns that into
+  `resourceIds` names what the first attempt created, camelCased like every
+  wire field in this SDK (the API's `video-id` / `upload-id` metadata become
+  `{ videoId: "vid_…", uploadId: "…" }`); `uploads.putFile` turns that into
   `UploadAlreadyCreatedError`;
 - from older API versions, a `ConflictError` (`already_exists`) with no ids.
 
 On a conflict, re-fetch the resource. The same key with a different request
-body is always a `ConflictError`. For `jobs.create`, calling it again with the
+body is always a `ConflictError`.
+
+In a browser calling the API directly, the API's CORS policy lets the page read
+only the `Idempotent-Replayed` and `X-Request-Id` response headers, not the
+`idempotent-replay`, `video-id` or `upload-id` metadata. There, a refused
+replay is a plain `ConflictError` with no ids, and `idempotentReplayed` still
+works. For `jobs.create`, calling it again with the
 same `idempotencyKey` field returns the job. Reads (`get*`, `list*`, `summarizeViewerProgress`, `imports.preview`,
 `imports.exportMapping`) carry no key, and neither does
 `videos.createPlaybackToken` (a retry just mints a fresh token).
@@ -1214,6 +1226,11 @@ Every API response, successful or not, carries an `X-Request-Id` header
 Treat it as an opaque string and quote it when you contact support. It is
 `undefined` only when no answer arrived: before the first call, and on an
 `APIConnectionError`.
+
+`lastRequestId` and `lastResponse` describe whichever response arrived last,
+so with calls running at the same time they can belong to another call. For a
+per-call record, pass a `logger`: each `LogEvent` carries that call's
+`requestId`, `status` and `idempotentReplayed`.
 
 ```ts
 console.log(client.lastRequestId);
