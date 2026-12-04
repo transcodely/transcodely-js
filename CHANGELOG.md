@@ -4,6 +4,13 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.30](https://github.com/transcodely/transcodely-js/compare/v0.3.29...v0.3.30) (2026-12-04)
+
+
+### Features
+
+* source download links, playback series and video list filters ([#123](https://github.com/transcodely/transcodely-js/issues/123)) ([ea29a5d](https://github.com/transcodely/transcodely-js/commit/ea29a5d6ec522fcc0a69b37c3d7e1f821401e27d))
+
 ## [0.3.29](https://github.com/transcodely/transcodely-js/compare/v0.3.28...v0.3.29) (2026-12-03)
 
 
