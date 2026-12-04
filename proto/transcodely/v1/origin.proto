@@ -347,6 +347,8 @@ message Origin {
 
   // S3-specific configuration (only set if provider is S3).
   // Note: credentials are not included in responses for security.
+  // Never set for a managed origin (provider TRANSCODELY): its storage is
+  // the platform's, not configuration you manage.
   S3OriginConfig s3 = 10;
 
   // HTTP-specific configuration (only set if provider is HTTP).

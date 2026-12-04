@@ -167,6 +167,8 @@ export {
   type GetVideoResponse,
   type ListVideosRequest,
   type ListVideosResponse,
+  // Sort order for videos.list (`orderBy`); unset means newest first.
+  VideoListOrder,
   type UpdateVideoRequest,
   type UpdateVideoResponse,
   type DeleteVideoRequest,
@@ -185,6 +187,12 @@ export {
   type ListTopVideosRequest,
   type ListTopVideosResponse,
   type TopVideo,
+  // App-wide daily playback totals: videos.getPlaybackSeries.
+  type GetPlaybackSeriesRequest,
+  type GetPlaybackSeriesResponse,
+  // Original-source download link: videos.getSourceDownloadUrl.
+  type GetSourceDownloadUrlRequest,
+  type GetSourceDownloadUrlResponse,
   type GetSeoMarkupRequest,
   type GetSeoMarkupResponse,
   type GenerateInsightsRequest,

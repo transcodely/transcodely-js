@@ -14,12 +14,16 @@ import {
   GenerateHighlightsRequest,
   GenerateInsightsRequest,
   GetFreeTrialRequest,
+  GetPlaybackSeriesRequest,
+  type GetPlaybackSeriesResponse,
   GetSeoMarkupRequest,
   type GetSeoMarkupResponse,
   GetStatsRequest,
   type GetStatsResponse,
   GetUploadPartUrlsRequest,
   GetUsageRequest,
+  GetSourceDownloadUrlRequest,
+  type GetSourceDownloadUrlResponse,
   GetVideoRequest,
   ListTopVideosRequest,
   type ListTopVideosResponse,
@@ -184,14 +188,21 @@ export class Videos {
 
   /**
    * List videos. Uses `pageSize` / `pageToken` instead of standard pagination.
-   * `pageSize` is 1 to 100 and defaults to 20 when omitted. `.autoPage()` passes the server's `nextPageToken` back unchanged
+   * `pageSize` is 0 to 100, where 0 or unset means the default of 20. `.autoPage()` passes the server's `nextPageToken` back unchanged
    * and stops when it comes back empty.
+   *
+   * Narrow with `status`, `query` (case-insensitive substring of the title,
+   * description or a tag), `tags` (every one must match, exactly) and
+   * `visibility`; sort with `orderBy` (a `VideoListOrder`, newest first
+   * when unset). A page token is only valid with the filters and order it was
+   * issued for. Servers older than API 5.54 ignore `query`, `tags`,
+   * `visibility` and `orderBy`.
    */
   list(req: PartialMessage<ListVideosRequest> = {}, opts?: CallOptions): Page<Video> {
     return new Page<Video>(async (cursor) => {
       const proto = new ListVideosRequest(req);
-      // A plain int32 validated `gte: 1`: the proto3 zero of an unset field
-      // would be refused, so an unset page size is sent as 20.
+      // The server reads 0 as its default (20), but servers before API 5.54
+      // refused 0, so an unset page size is still sent explicitly as 20.
       if (!proto.pageSize) proto.pageSize = DEFAULT_VIDEO_PAGE_SIZE;
       if (cursor !== undefined) proto.pageToken = cursor;
       const res = await this.transport.unary(
@@ -743,5 +754,54 @@ export class Videos {
       opts,
     );
     return res.export!;
+  }
+
+  /**
+   * A short-lived download link for a hosted video's ORIGINAL source file,
+   * exactly as it was uploaded or ingested, while Transcodely still stores it
+   * (the app's `delete_source_after_days` window after the video is ready, or
+   * for as long as the video is pinned). Returns the full response:
+   * `downloadUrl`, `expiresAt` (one hour by default), and `sizeBytes` /
+   * `contentType` when known.
+   *
+   * The link is a bearer link: anyone holding it can download the file until
+   * `expiresAt`, so do not log or share it. A new link is made on every call,
+   * and the download itself is not billed. Rejects with `PreconditionError`
+   * when there is no stored source (deleted by retention, a video whose source
+   * lived in your own storage, or an upload that has not completed), and with
+   * `NotFoundError` for a video of another app.
+   */
+  getSourceDownloadUrl(
+    videoId: string,
+    opts?: CallOptions,
+  ): Promise<GetSourceDownloadUrlResponse> {
+    return this.transport.unary(
+      VideoService,
+      VideoService.methods.getSourceDownloadUrl,
+      new GetSourceDownloadUrlRequest({ videoId }),
+      opts,
+    );
+  }
+
+  /**
+   * Daily playback totals for an app (plays, approximate watch time and
+   * unique viewers per UTC day) over a window of at most 90 days, defaulting
+   * to the 30 days ending today. Every day of the window has a row, oldest
+   * first, including days with no playback, so the series can be charted as
+   * is. The same rollup as {@link Videos.getStats} and
+   * {@link Videos.listTopVideos}, lagging real time by up to an hour. Returns
+   * the full response (`daily`, `totals`, and the `startDate` / `endDate`
+   * actually used).
+   */
+  getPlaybackSeries(
+    req: PartialMessage<GetPlaybackSeriesRequest> = {},
+    opts?: CallOptions,
+  ): Promise<GetPlaybackSeriesResponse> {
+    return this.transport.unary(
+      VideoService,
+      VideoService.methods.getPlaybackSeries,
+      new GetPlaybackSeriesRequest(req),
+      opts,
+    );
   }
 }

@@ -112,9 +112,9 @@ message ListViewerProgressRequest {
     }
   ];
 
-  // Records per page, 1 to 100. Default 20.
+  // Records per page, 1 to 100. 0 or unset means the default, 20.
   optional int32 page_size = 2 [(buf.validate.field).int32 = {
-    gte: 1,
+    gte: 0,
     lte: 100
   }];
 

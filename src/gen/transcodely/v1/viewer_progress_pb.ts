@@ -280,7 +280,7 @@ export class ListViewerProgressRequest extends Message<ListViewerProgressRequest
   viewerId = "";
 
   /**
-   * Records per page, 1 to 100. Default 20.
+   * Records per page, 1 to 100. 0 or unset means the default, 20.
    *
    * @generated from field: optional int32 page_size = 2;
    */

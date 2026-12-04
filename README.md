@@ -417,6 +417,16 @@ await client.videos.update({ id: video.id, sourcePinned: true });
 and `retainedSourceCost`. `storageGbAvg` and `storageCost` cover the
 deliverables only.
 
+While a source is still stored, download the original file with a short-lived
+link. It is a bearer link (anyone holding it can download until `expiresAt`, one
+hour by default), so do not log it. A video whose source is gone, never lived in
+Transcodely storage, or has not finished uploading rejects with
+`PreconditionError`.
+
+```ts
+const { downloadUrl, expiresAt, sizeBytes } = await client.videos.getSourceDownloadUrl(video.id);
+```
+
 ## Play a video
 
 The hosted player is an iframe on `https://play.transcodely.com/v/<video id>`.
@@ -661,6 +671,10 @@ await client.apps.updateHostingConfig({
 await client.apps.updateHostingConfig({ id: "app_k1l2m3n4o5", clearAllowedEmbedDomains: true });
 ```
 
+`hostingConfig.corsAllowedOrigins` works the same way, and
+`clearCorsAllowedOrigins: true` empties it so only the player's own origin may
+fetch from the CDN.
+
 ## Viewer progress
 
 The hosted player records how much of a video each viewer played, for pages
@@ -732,14 +746,14 @@ const client = new Transcodely({ apiKey: process.env.TRANSCODELY_API_KEY! });
 ```ts
 client.jobs            // create / get / list / cancel / confirm / watch
 client.uploads         // putFile — the whole create / PUT / complete upload, for a path, Blob or stream
-client.videos          // upload RPCs, multipart, createFromUrl, get / list / update / delete / watch / getStats / listTopVideos / getSeoMarkup / generateInsights / generateHighlights / translateCaptions / createPlaybackToken / getViewerProgress / listViewerProgress / deleteViewerData / summarizeViewerProgress / createProgressExport / getProgressExport
+client.videos          // upload RPCs, multipart, createFromUrl, get / list / update / delete / watch / getStats / listTopVideos / getSeoMarkup / generateInsights / generateHighlights / translateCaptions / createPlaybackToken / getViewerProgress / listViewerProgress / deleteViewerData / summarizeViewerProgress / createProgressExport / getProgressExport / getSourceDownloadUrl / getPlaybackSeries
 client.playbackSigningKeys // create / list / rotate / delete
 client.imports         // create / addItems / get / list / start / update / pause / resume / cancel / listItems / exportMapping (preview, updateSourceCredentials: Vimeo, not available yet)
 client.presets         // create / get / getBySlug / list / update / duplicate / archive
 client.origins         // create / get / list / update / validate / archive
 client.ingestRules     // create / get / list / update / delete / listEvents / test / replayEvent
 client.apps            // create / get / getEffectiveLimits / list / update / archive / enableHosting / updateHostingConfig / getSpend / getPricing
-client.apiKeys         // create / get / list / revoke
+client.apiKeys         // create / get / list / revoke (an API key cannot create keys and can revoke only itself)
 client.organizations   // create / get / list / update / checkSlug
 client.memberships     // list / get / updateRole / remove
 client.users           // getMe / get / list / updateMe
@@ -1107,7 +1121,7 @@ Every error carries `code`, `httpStatus` and `raw` for debugging, and `requestId
 
 Every `list` method returns a `Page` you can either await for one page or auto-iterate. `.autoPage()` passes the server's cursor (`nextCursor`, or `nextPageToken` for videos and viewer progress) back exactly as received and stops when it comes back empty; treat cursors as opaque. A cursor the
 server already returned in the same walk throws an `APIError` with code
-`pagination_cursor_repeated` rather than fetching the same pages again. `videos.list()` asks for 20 videos per page unless you set `pageSize` (1 to 100):
+`pagination_cursor_repeated` rather than fetching the same pages again. `videos.list()` asks for 20 videos per page unless you set `pageSize` (0 to 100, where 0 or unset means the default of 20). A `pagination.limit` of 0 likewise means the server's default:
 
 ```ts
 // One page
@@ -1118,6 +1132,27 @@ console.log(page.items, page.nextCursor);
 for await (const job of client.jobs.list({ pagination: { limit: 50 } }).autoPage()) {
   console.log(job.id);
 }
+```
+
+Narrow and sort videos with `query`, `tags`, `visibility` and `orderBy`. A page
+token is only valid with the filters and order it was issued for:
+
+```ts
+import { VideoListOrder } from "@transcodely/sdk";
+
+const page = await client.videos.list({
+  query: "intro",
+  tags: ["course-1"],
+  visibility: "public",
+  orderBy: VideoListOrder.TITLE_ASC,
+});
+```
+
+Jobs take `inputVideoId` to list only the work done on one hosted video
+(captions, translations, insights, highlight clips, re-encodes):
+
+```ts
+const jobs = await client.jobs.list({ inputVideoId: "vid_a1b2c3d4e5f6g7" });
 ```
 
 ## Idempotency

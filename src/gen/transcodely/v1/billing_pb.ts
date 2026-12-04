@@ -649,6 +649,19 @@ export class BillingProfile extends Message<BillingProfile> {
    */
   paymentMethodRequired = false;
 
+  /**
+   * Whether CreateBillingPortalSession can currently start a hosted checkout
+   * for an organization that has no subscription yet (the step that saves a
+   * first card). When false, that call answers billing_setup_unavailable for
+   * such an organization, so a dashboard can say payment setup is not open yet
+   * instead of offering a button that fails. Read-only and the same for every
+   * organization on a deployment. It does not affect an organization that
+   * already has a subscription: that one always gets a portal session.
+   *
+   * @generated from field: bool checkout_available = 10;
+   */
+  checkoutAvailable = false;
+
   constructor(data?: PartialMessage<BillingProfile>) {
     super();
     proto3.util.initPartial(data, this);
@@ -666,6 +679,7 @@ export class BillingProfile extends Message<BillingProfile> {
     { no: 7, name: "grace_until", kind: "message", T: Timestamp, opt: true },
     { no: 8, name: "standing_reason", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 9, name: "payment_method_required", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 10, name: "checkout_available", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): BillingProfile {
@@ -1017,9 +1031,13 @@ export class Budget extends Message<Budget> {
   alertSteps: number[] = [];
 
   /**
-   * The steps already emailed this billing period, ascending. Fire-once per
-   * period: a step listed here does not send again, and changing the budget
-   * mid-period does not re-arm it. Empty at the start of every period.
+   * The steps already emailed this billing period for the CURRENT budget,
+   * ascending. A step listed here does not send again. Changing the budget
+   * (set or clear) re-arms the steps against the new amount: the list is
+   * empty right after a change, a step the spend already sits above at the
+   * moment of the change is skipped silently rather than emailed, and a step
+   * crossed after the change sends again even if it was sent under the old
+   * amount. Empty at the start of every period.
    *
    * @generated from field: repeated int32 notified_steps = 9;
    */

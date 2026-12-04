@@ -123,6 +123,12 @@ export class Billing {
    * `last4` are frequently absent even for a working card, because the provider
    * does not always expose card metadata; render such a method as "Card on
    * file" rather than treating the missing digits as an error.
+   *
+   * `checkoutAvailable` says whether {@link Billing.createBillingSession} can
+   * currently start a hosted checkout for an organization with no
+   * subscription yet; when false that call is refused with
+   * `billing_setup_unavailable`, so hide the button rather than offer one that
+   * fails.
    */
   async retrieveProfile(opts?: CallOptions): Promise<BillingProfile> {
     const res = await this.transport.unary(

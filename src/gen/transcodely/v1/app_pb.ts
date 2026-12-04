@@ -1144,6 +1144,9 @@ export class HostingConfig extends Message<HostingConfig> {
    * These are the domains that can embed/fetch videos from the CDN.
    * System defaults (player base URL) are always included automatically.
    *
+   * On UpdateHostingConfig an empty list leaves the setting unchanged and a
+   * non-empty list replaces it; send clear_cors_allowed_origins to empty it.
+   *
    * @generated from field: repeated string cors_allowed_origins = 3;
    */
   corsAllowedOrigins: string[] = [];
@@ -1302,7 +1305,10 @@ export class AutoProfileDefaults extends Message<AutoProfileDefaults> {
   codec?: string;
 
   /**
-   * Maximum output resolution: "480p", "720p", "1080p", "1440p", or "2160p".
+   * Maximum output resolution: "480p", "720p", "1080p" or "2160p", the
+   * rungs the hosted ladder actually encodes. Any other value is refused as
+   * a new setting. An app that saved "1440p" before it was refused may send
+   * it back unchanged; it builds a ladder topped at 1080p.
    *
    * @generated from field: optional string max_resolution = 3;
    */
@@ -1386,6 +1392,15 @@ export class UpdateHostingConfigRequest extends Message<UpdateHostingConfigReque
    */
   clearAllowedEmbedDomains = false;
 
+  /**
+   * Empty the app's cors_allowed_origins, so only the system defaults (the
+   * player's own origin) remain allowed to fetch from the CDN. Refused
+   * together with a non-empty hosting_config.cors_allowed_origins.
+   *
+   * @generated from field: bool clear_cors_allowed_origins = 4;
+   */
+  clearCorsAllowedOrigins = false;
+
   constructor(data?: PartialMessage<UpdateHostingConfigRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1397,6 +1412,7 @@ export class UpdateHostingConfigRequest extends Message<UpdateHostingConfigReque
     { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 2, name: "hosting_config", kind: "message", T: HostingConfig },
     { no: 3, name: "clear_allowed_embed_domains", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "clear_cors_allowed_origins", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateHostingConfigRequest {

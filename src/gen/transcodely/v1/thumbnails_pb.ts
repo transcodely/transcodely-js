@@ -165,7 +165,8 @@ export class ThumbnailSpec extends Message<ThumbnailSpec> {
   height?: number;
 
   /**
-   * JPEG/WebP quality (1-100). Default: 80. Ignored for PNG.
+   * JPEG/WebP quality (1-100). Default: 80. Not allowed with PNG (lossless):
+   * setting it on a PNG thumbnail is refused with `parameter_forbidden`.
    *
    * @generated from field: optional int32 quality = 5;
    */

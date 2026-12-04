@@ -118,7 +118,10 @@ export class Apps {
    * hostnames, `*.example.com` for subdomains): a non-empty list replaces the
    * stored one, an empty list leaves it unchanged, and
    * `clearAllowedEmbedDomains: true` empties it so any site may embed the
-   * player again.
+   * player again. `hostingConfig.corsAllowedOrigins` follows the same rules,
+   * and `clearCorsAllowedOrigins: true` empties it so only the system defaults
+   * (the player's own origin) may fetch from the CDN; each clear flag is
+   * refused together with a non-empty list of its own kind.
    */
   updateHostingConfig(req: PartialMessage<UpdateHostingConfigRequest>, opts?: CallOptions) {
     return this.transport.unary(

@@ -91,8 +91,11 @@ service BillingService {
   // Set or clear the organization's monthly budget.
   //
   // Omitting amount_eur clears the budget and turns the alert emails off.
-  // Changing the amount never re-sends an alert step already sent this period;
-  // see Budget.notified_steps.
+  // Changing the amount never sends an alert at the moment of the change: a
+  // step the spend already sits above is skipped silently. It does re-arm the
+  // steps against the new amount, so a step crossed AFTER the change sends
+  // again even if it was sent under the old amount; see
+  // Budget.notified_steps.
   rpc UpdateBudget(UpdateBudgetRequest) returns (UpdateBudgetResponse);
 
   // Retrieve the organization's outstanding balance — usage that has been
@@ -282,6 +285,15 @@ message BillingProfile {
   // Exempt is not free service: the organization still accrues usage and is
   // still invoiced. It simply is not limited for lacking a card on file.
   bool payment_method_required = 9;
+
+  // Whether CreateBillingPortalSession can currently start a hosted checkout
+  // for an organization that has no subscription yet (the step that saves a
+  // first card). When false, that call answers billing_setup_unavailable for
+  // such an organization, so a dashboard can say payment setup is not open yet
+  // instead of offering a button that fails. Read-only and the same for every
+  // organization on a deployment. It does not affect an organization that
+  // already has a subscription: that one always gets a portal session.
+  bool checkout_available = 10;
 }
 
 // One payment method held by the payment provider.
@@ -419,9 +431,13 @@ message Budget {
   // 50, 80 and 100 today; new steps may be added.
   repeated int32 alert_steps = 8;
 
-  // The steps already emailed this billing period, ascending. Fire-once per
-  // period: a step listed here does not send again, and changing the budget
-  // mid-period does not re-arm it. Empty at the start of every period.
+  // The steps already emailed this billing period for the CURRENT budget,
+  // ascending. A step listed here does not send again. Changing the budget
+  // (set or clear) re-arms the steps against the new amount: the list is
+  // empty right after a change, a step the spend already sits above at the
+  // moment of the change is skipped silently rather than emailed, and a step
+  // crossed after the change sends again even if it was sent under the old
+  // amount. Empty at the start of every period.
   repeated int32 notified_steps = 9;
 
   // ISO 4217 currency code for every amount here. Always "EUR" today.

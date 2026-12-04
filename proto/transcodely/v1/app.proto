@@ -426,6 +426,9 @@ message HostingConfig {
   // CORS allowed origins for CDN delivery.
   // These are the domains that can embed/fetch videos from the CDN.
   // System defaults (player base URL) are always included automatically.
+  //
+  // On UpdateHostingConfig an empty list leaves the setting unchanged and a
+  // non-empty list replaces it; send clear_cors_allowed_origins to empty it.
   repeated string cors_allowed_origins = 3;
 
   // Auto-transcoding defaults when no preset is specified.
@@ -534,7 +537,10 @@ message AutoProfileDefaults {
   // Video codec: "h264", "h265", "vp9", or "av1".
   optional string codec = 2;
 
-  // Maximum output resolution: "480p", "720p", "1080p", "1440p", or "2160p".
+  // Maximum output resolution: "480p", "720p", "1080p" or "2160p", the
+  // rungs the hosted ladder actually encodes. Any other value is refused as
+  // a new setting. An app that saved "1440p" before it was refused may send
+  // it back unchanged; it builds a ladder topped at 1080p.
   optional string max_resolution = 3;
 
   // Quality tier: "economy", "standard", or "premium".
@@ -562,6 +568,11 @@ message UpdateHostingConfigRequest {
   // again. Refused together with a non-empty
   // hosting_config.allowed_embed_domains.
   bool clear_allowed_embed_domains = 3;
+
+  // Empty the app's cors_allowed_origins, so only the system defaults (the
+  // player's own origin) remain allowed to fetch from the CDN. Refused
+  // together with a non-empty hosting_config.cors_allowed_origins.
+  bool clear_cors_allowed_origins = 4;
 }
 
 // Response from updating hosting configuration.
