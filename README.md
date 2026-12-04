@@ -1121,7 +1121,7 @@ Every error carries `code`, `httpStatus` and `raw` for debugging, and `requestId
 
 Every `list` method returns a `Page` you can either await for one page or auto-iterate. `.autoPage()` passes the server's cursor (`nextCursor`, or `nextPageToken` for videos and viewer progress) back exactly as received and stops when it comes back empty; treat cursors as opaque. A cursor the
 server already returned in the same walk throws an `APIError` with code
-`pagination_cursor_repeated` rather than fetching the same pages again. `videos.list()` asks for 20 videos per page unless you set `pageSize` (1 to 100). A page size or `limit` of 0 means the server's default:
+`pagination_cursor_repeated` rather than fetching the same pages again. `videos.list()` asks for 20 videos per page unless you set `pageSize` (0 to 100, where 0 or unset means the default of 20). A `pagination.limit` of 0 likewise means the server's default:
 
 ```ts
 // One page

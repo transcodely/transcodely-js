@@ -22,6 +22,8 @@ import {
 } from "../../src/gen/transcodely/v1/app_pb.js";
 import { BillingProfile } from "../../src/gen/transcodely/v1/billing_pb.js";
 import { fromJson, toWireJson } from "../../src/codec/json.js";
+import { Transcodely } from "../../src/client.js";
+import { PreconditionError } from "../../src/errors.js";
 import { Apps } from "../../src/resources/apps.js";
 import { Jobs } from "../../src/resources/jobs.js";
 import { Videos } from "../../src/resources/videos.js";
@@ -59,6 +61,39 @@ describe("videos.getSourceDownloadUrl", () => {
     expect(out.expiresAt?.toDate().toISOString()).toBe("2026-12-04T12:00:00.000Z");
     expect(out.sizeBytes).toBe(1048576n);
     expect(out.contentType).toBe("video/mp4");
+  });
+});
+
+describe("videos.getSourceDownloadUrl without a stored source", () => {
+  it("rejects with PreconditionError on failed_precondition, with no URL in the message", async () => {
+    const seen: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      seen.push(String(input));
+      return new Response(
+        JSON.stringify({
+          code: "failed_precondition",
+          message: "the source of this video was deleted by retention",
+        }),
+        { status: 400, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+    const c = new Transcodely({
+      apiKey: "ak_test",
+      baseUrl: "https://api.example",
+      fetchImpl,
+      maxRetries: 0,
+    });
+
+    const err = (await c.videos
+      .getSourceDownloadUrl("vid_a1b2c3d4e5f6g7")
+      .catch((e: unknown) => e)) as PreconditionError;
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("GetSourceDownloadUrl");
+    expect(err).toBeInstanceOf(PreconditionError);
+    expect(err.message).toContain("deleted by retention");
+    expect(err.message).not.toMatch(/https?:\/\//);
+    expect(String(err)).not.toMatch(/https?:\/\//);
   });
 });
 

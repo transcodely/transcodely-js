@@ -188,7 +188,7 @@ export class Videos {
 
   /**
    * List videos. Uses `pageSize` / `pageToken` instead of standard pagination.
-   * `pageSize` is 1 to 100 and defaults to 20 when omitted. `.autoPage()` passes the server's `nextPageToken` back unchanged
+   * `pageSize` is 0 to 100, where 0 or unset means the default of 20. `.autoPage()` passes the server's `nextPageToken` back unchanged
    * and stops when it comes back empty.
    *
    * Narrow with `status`, `query` (case-insensitive substring of the title,
