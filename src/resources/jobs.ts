@@ -63,7 +63,11 @@ export class Jobs {
     return res.job!;
   }
 
-  /** Fetch a job by ID. */
+  /**
+   * Fetch a job by ID. `execution` carries timings and chunking; its machine
+   * fields (instance id, type, location, CPU and memory figures, exit code
+   * and reason, boot duration) are not populated.
+   */
   async get(id: string, opts?: CallOptions): Promise<Job> {
     const res = await this.transport.unary(
       JobService,
@@ -74,7 +78,12 @@ export class Jobs {
     return res.job!;
   }
 
-  /** List jobs. Returns a `Page` — `await` it for one page or `.autoPage()` to iterate all. */
+  /**
+   * List jobs. Returns a `Page` — `await` it for one page or `.autoPage()` to iterate all.
+   * Set `inputVideoId` to list only the jobs whose input is that hosted video
+   * (captions, translations, insights, highlight clips and re-encodes).
+   * A `pagination.limit` of 0 or unset means the default page size.
+   */
   list(req: PartialMessage<ListJobsRequest> = {}, opts?: CallOptions): Page<Job> {
     return new Page<Job>(async (cursor) => {
       const proto = new ListJobsRequest(req);

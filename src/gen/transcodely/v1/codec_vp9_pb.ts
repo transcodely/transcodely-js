@@ -12,6 +12,12 @@ import { Message, proto3 } from "@bufbuild/protobuf";
  * VP9/libvpx-vp9 encoder options for fine-tuning encoding parameters.
  * All fields are optional - sensible defaults are applied based on quality tier.
  *
+ * Applied today: `crf` only (`profile` is not applied either). Every other
+ * field is validated (an out-of-range value is refused) but NOT applied: the
+ * encode runs Transcodely's own settings for it whatever you send. Where such
+ * a field says "Default", that is the encoder library's own default, not a
+ * promise of what the encode runs.
+ *
  * Key differences from H.264/H.265:
  * - Uses 'speed' (0-8) instead of 'preset'
  * - Uses 'quality' instead of 'tune'
@@ -61,7 +67,8 @@ export class VP9Options extends Message<VP9Options> {
    * Constant Rate Factor (quality-based encoding).
    * Range: 15-50 (lower = higher quality, larger file)
    * Note: VP9 uses a different CRF scale than H.264
-   * Default: determined by quality_tier (economy=50, standard=40, premium=30)
+   * Default: determined by quality_tier (economy=38, standard=32, premium=26),
+   * unless content-aware per_title picks the CRF.
    * Mutually exclusive with bitrate.
    *
    * @generated from field: optional int32 crf = 3;
@@ -74,7 +81,8 @@ export class VP9Options extends Message<VP9Options> {
    * 4: Balanced (recommended for premium)
    * 6: Faster encoding (recommended for standard)
    * 8: Fastest encoding, lower quality (recommended for economy)
-   * Default: determined by quality_tier
+   * Not applied today: each quality tier runs its own speed (economy=4,
+   * standard=2, premium=1).
    *
    * @generated from field: optional int32 speed = 4;
    */

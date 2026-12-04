@@ -106,7 +106,8 @@ export enum StorageEventStatus {
   /**
    * Deliberately not turned into a job. `reason` says why — the filters did
    * not match, the object is in a different bucket than the rule's origin, the
-   * rule is disabled, or the same object was already ingested.
+   * rule is disabled, the same object was already ingested, or the object is
+   * the one Transcodely writes to validate an origin.
    *
    * @generated from enum value: STORAGE_EVENT_STATUS_SKIPPED = 3;
    */
@@ -581,8 +582,11 @@ export class StorageEvent extends Message<StorageEvent> {
   /**
    * Why, for `skipped` and `failed`. A short machine-readable slug:
    * "filter_prefix", "filter_suffix", "filter_content_type", "filter_size",
-   * "bucket_mismatch", "rule_disabled", "duplicate", or the API error code
-   * that refused the job.
+   * "bucket_mismatch", "rule_disabled", "duplicate", "reserved_object" (the
+   * object Transcodely writes under the origin's base path to validate it,
+   * `.transcodely-validation` or an older timestamped
+   * `.transcodely-validation-<ts>`, never ingested whatever the filters),
+   * or the API error code that refused the job.
    *
    * @generated from field: string reason = 11;
    */

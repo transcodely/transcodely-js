@@ -6,7 +6,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AbortMultipartUploadRequest, AbortMultipartUploadResponse, CompleteMultipartUploadRequest, CompleteMultipartUploadResponse, CompleteTextTrackUploadResponse, CompleteUploadRequest, CompleteUploadResponse, CreateFromUrlRequest, CreateFromUrlResponse, CreateMultipartUploadRequest, CreateMultipartUploadResponse, CreateTextTrackResponse, CreateUploadRequest, CreateUploadResponse, DeleteCaptionStyleRequest, DeleteCaptionStyleResponse, DeleteTextTrackResponse, DeleteVideoRequest, DeleteVideoResponse, GenerateHighlightsRequest, GenerateHighlightsResponse, GenerateInsightsRequest, GenerateInsightsResponse, GetFreeTrialRequest, GetFreeTrialResponse, GetSeoMarkupRequest, GetSeoMarkupResponse, GetStatsRequest, GetStatsResponse, GetUploadPartUrlsRequest, GetUploadPartUrlsResponse, GetUsageRequest, GetUsageResponse, GetVideoRequest, GetVideoResponse, ListTopVideosRequest, ListTopVideosResponse, ListVideosRequest, ListVideosResponse, RestyleCaptionsRequest, RestyleCaptionsResponse, SetDefaultCaptionStyleRequest, SetDefaultCaptionStyleResponse, TranslateCaptionsRequest, TranslateCaptionsResponse, UpdateVideoRequest, UpdateVideoResponse, WatchVideoRequest, WatchVideoResponse } from "./video_pb.js";
+import { AbortMultipartUploadRequest, AbortMultipartUploadResponse, CompleteMultipartUploadRequest, CompleteMultipartUploadResponse, CompleteTextTrackUploadResponse, CompleteUploadRequest, CompleteUploadResponse, CreateFromUrlRequest, CreateFromUrlResponse, CreateMultipartUploadRequest, CreateMultipartUploadResponse, CreateTextTrackResponse, CreateUploadRequest, CreateUploadResponse, DeleteCaptionStyleRequest, DeleteCaptionStyleResponse, DeleteTextTrackResponse, DeleteVideoRequest, DeleteVideoResponse, GenerateHighlightsRequest, GenerateHighlightsResponse, GenerateInsightsRequest, GenerateInsightsResponse, GetFreeTrialRequest, GetFreeTrialResponse, GetPlaybackSeriesRequest, GetPlaybackSeriesResponse, GetSeoMarkupRequest, GetSeoMarkupResponse, GetSourceDownloadUrlRequest, GetSourceDownloadUrlResponse, GetStatsRequest, GetStatsResponse, GetUploadPartUrlsRequest, GetUploadPartUrlsResponse, GetUsageRequest, GetUsageResponse, GetVideoRequest, GetVideoResponse, ListTopVideosRequest, ListTopVideosResponse, ListVideosRequest, ListVideosResponse, RestyleCaptionsRequest, RestyleCaptionsResponse, SetDefaultCaptionStyleRequest, SetDefaultCaptionStyleResponse, TranslateCaptionsRequest, TranslateCaptionsResponse, UpdateVideoRequest, UpdateVideoResponse, WatchVideoRequest, WatchVideoResponse } from "./video_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 import { CompleteTextTrackUploadRequest, CreateTextTrackRequest, DeleteTextTrackRequest } from "./video_text_track_pb.js";
 import { CreatePlaybackTokenRequest, CreatePlaybackTokenResponse } from "./playback_pb.js";
@@ -651,6 +651,50 @@ export const VideoService = {
       name: "GetProgressExport",
       I: GetProgressExportRequest,
       O: GetProgressExportResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Get a short-lived download link for a hosted video's ORIGINAL source
+     * file, exactly as it was uploaded or ingested, while Transcodely still
+     * stores it. Sources are kept for the app's retention window after the
+     * video is ready (delete_source_after_days, 7 days by default), or for as
+     * long as the video is pinned (source_pinned).
+     *
+     * Refused with failed_precondition when there is no stored source to hand
+     * out: it was deleted by retention (source_deleted_at is set), the video's
+     * source never lived in Transcodely storage (a video created by a job that
+     * read from your own storage), or the upload has not completed. A video of
+     * another app or organization is not_found. Needs the member role or above
+     * in the dashboard; the viewer role is refused.
+     *
+     * The link is a bearer link: anyone holding it can download the file until
+     * expires_at (one hour by default), so do not log or share it. A new link is
+     * made on every call. A browser following it saves the file rather than
+     * playing it, named after the video's title (or its id when untitled) with
+     * the original's extension; the name of the file as uploaded is not kept.
+     * The download itself is not billed.
+     *
+     * @generated from rpc transcodely.v1.VideoService.GetSourceDownloadUrl
+     */
+    getSourceDownloadUrl: {
+      name: "GetSourceDownloadUrl",
+      I: GetSourceDownloadUrlRequest,
+      O: GetSourceDownloadUrlResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Daily playback totals for an app, or for every app of the organization:
+     * plays, approximate watch time and unique viewers per UTC day, over a
+     * window of at most 90 days. The same rollup GetStats and ListTopVideos
+     * read, so the numbers agree with them, and it lags real time by up to an
+     * hour in the same way. Needs the member role or above in the dashboard.
+     *
+     * @generated from rpc transcodely.v1.VideoService.GetPlaybackSeries
+     */
+    getPlaybackSeries: {
+      name: "GetPlaybackSeries",
+      I: GetPlaybackSeriesRequest,
+      O: GetPlaybackSeriesResponse,
       kind: MethodKind.Unary,
     },
   }

@@ -147,8 +147,11 @@ export const BillingService = {
      * Set or clear the organization's monthly budget.
      *
      * Omitting amount_eur clears the budget and turns the alert emails off.
-     * Changing the amount never re-sends an alert step already sent this period;
-     * see Budget.notified_steps.
+     * Changing the amount never sends an alert at the moment of the change: a
+     * step the spend already sits above is skipped silently. It does re-arm the
+     * steps against the new amount, so a step crossed AFTER the change sends
+     * again even if it was sent under the old amount; see
+     * Budget.notified_steps.
      *
      * @generated from rpc transcodely.v1.BillingService.UpdateBudget
      */

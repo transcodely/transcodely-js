@@ -244,6 +244,60 @@ proto3.util.setEnumType(FreeTrialUnavailableReason, "transcodely.v1.FreeTrialUna
 ]);
 
 /**
+ * The order ListVideos returns videos in. Every order breaks ties on the
+ * video id, so paging never skips or repeats a video.
+ *
+ * @generated from enum transcodely.v1.VideoListOrder
+ */
+export enum VideoListOrder {
+  /**
+   * Not set: the same as VIDEO_LIST_ORDER_CREATED_AT_DESC.
+   *
+   * @generated from enum value: VIDEO_LIST_ORDER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Newest first (the default). Ties: id descending.
+   *
+   * @generated from enum value: VIDEO_LIST_ORDER_CREATED_AT_DESC = 1;
+   */
+  CREATED_AT_DESC = 1,
+
+  /**
+   * By title A to Z, ignoring case. Untitled videos come last. Ties: id
+   * ascending.
+   *
+   * @generated from enum value: VIDEO_LIST_ORDER_TITLE_ASC = 2;
+   */
+  TITLE_ASC = 2,
+
+  /**
+   * Longest first, by duration_seconds. Videos with no duration yet (still
+   * processing, or failed) come last. Ties: id descending.
+   *
+   * @generated from enum value: VIDEO_LIST_ORDER_DURATION_DESC = 3;
+   */
+  DURATION_DESC = 3,
+
+  /**
+   * Largest first, by output_size_bytes (the stored renditions, not the
+   * original source). Ties: id descending.
+   *
+   * @generated from enum value: VIDEO_LIST_ORDER_SIZE_DESC = 4;
+   */
+  SIZE_DESC = 4,
+}
+// Retrieve enum metadata with: proto3.getEnumType(VideoListOrder)
+proto3.util.setEnumType(VideoListOrder, "transcodely.v1.VideoListOrder", [
+  { no: 0, name: "VIDEO_LIST_ORDER_UNSPECIFIED" },
+  { no: 1, name: "VIDEO_LIST_ORDER_CREATED_AT_DESC" },
+  { no: 2, name: "VIDEO_LIST_ORDER_TITLE_ASC" },
+  { no: 3, name: "VIDEO_LIST_ORDER_DURATION_DESC" },
+  { no: 4, name: "VIDEO_LIST_ORDER_SIZE_DESC" },
+]);
+
+/**
  * A video's guide page setting (Video.guide_page, UpdateVideoRequest.guide_page).
  *
  * @generated from enum transcodely.v1.GuidePageSetting
@@ -967,6 +1021,15 @@ export class VideoRendition extends Message<VideoRendition> {
    */
   sizeBytes = protoInt64.zero;
 
+  /**
+   * Quality tier this rendition was encoded and billed at: "economy",
+   * "standard" or "premium", as recorded on the job that produced it (not
+   * the app's current setting). Absent when that was not recorded.
+   *
+   * @generated from field: optional string quality_tier = 8;
+   */
+  qualityTier?: string;
+
   constructor(data?: PartialMessage<VideoRendition>) {
     super();
     proto3.util.initPartial(data, this);
@@ -982,6 +1045,7 @@ export class VideoRendition extends Message<VideoRendition> {
     { no: 5, name: "width", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
     { no: 6, name: "height", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
     { no: 7, name: "size_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 8, name: "quality_tier", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): VideoRendition {
@@ -1366,8 +1430,8 @@ export class CreateUploadRequest extends Message<CreateUploadRequest> {
    * job's output carries a "generate" subtitle track (language auto-detected,
    * WebVTT), produced by the same job — and on the same worker — as the
    * encode, and listed in the video's streaming manifest so players discover
-   * it natively. Billed as the per-source-minute captions fee on that job;
-   * the fee is only charged when a caption track is actually delivered. The
+   * it natively. Included with hosting: the captions line appears on the
+   * job's fees at EUR 0 (list price; a custom rate card can differ). The
    * track surfaces as Video.text_tracks once ready. Unset or false = no
    * captions.
    *
@@ -1757,8 +1821,8 @@ export class CreateFromUrlRequest extends Message<CreateFromUrlRequest> {
    * job's output carries a "generate" subtitle track (language auto-detected,
    * WebVTT), produced by the same job — and on the same worker — as the
    * encode, and listed in the video's streaming manifest so players discover
-   * it natively. Billed as the per-source-minute captions fee on that job;
-   * the fee is only charged when a caption track is actually delivered. The
+   * it natively. Included with hosting: the captions line appears on the
+   * job's fees at EUR 0 (list price; a custom rate card can differ). The
    * track surfaces as Video.text_tracks once ready. Unset or false = no
    * captions.
    *
@@ -2495,8 +2559,8 @@ export class CreateMultipartUploadRequest extends Message<CreateMultipartUploadR
    * job's output carries a "generate" subtitle track (language auto-detected,
    * WebVTT), produced by the same job — and on the same worker — as the
    * encode, and listed in the video's streaming manifest so players discover
-   * it natively. Billed as the per-source-minute captions fee on that job;
-   * the fee is only charged when a caption track is actually delivered. The
+   * it natively. Included with hosting: the captions line appears on the
+   * job's fees at EUR 0 (list price; a custom rate card can differ). The
    * track surfaces as Video.text_tracks once ready. Unset or false = no
    * captions.
    *
@@ -3092,18 +3156,28 @@ export class GetVideoResponse extends Message<GetVideoResponse> {
 /**
  * Request to list videos.
  *
+ * query, tags, visibility and order_by were added after API release 5.53.1.
+ * They are additive, so no Transcodely-Version moves for them (the calendar
+ * version only gates breaking changes; see internal/apiversion). An older
+ * server does not know them and ignores them as unknown fields: the list
+ * comes back unfiltered, newest first, with no error. Do not rely on them
+ * against a server that may predate them.
+ *
  * @generated from message transcodely.v1.ListVideosRequest
  */
 export class ListVideosRequest extends Message<ListVideosRequest> {
   /**
-   * Maximum number of videos to return (1-100).
+   * Maximum number of videos to return, 1 to 100. 0 or unset means the
+   * default, 20.
    *
    * @generated from field: int32 page_size = 1;
    */
   pageSize = 0;
 
   /**
-   * Pagination token from a previous ListVideosResponse.
+   * Pagination token from a previous ListVideosResponse. A token is only
+   * valid with the same filters and order_by it was issued for; presenting it
+   * with any of them changed is refused with invalid_argument.
    *
    * @generated from field: optional string page_token = 2;
    */
@@ -3126,6 +3200,44 @@ export class ListVideosRequest extends Message<ListVideosRequest> {
    */
   appId?: string;
 
+  /**
+   * Optional text search, 1 to 200 characters. A video matches when its
+   * title, its description, or any one of its tags contains the text as a
+   * substring, ignoring case (so "intro" matches the title "Course Intro"
+   * and the tag "INTRO-2"). The text is matched literally: "%" and "_" are
+   * ordinary characters, not wildcards. Leading and trailing spaces are part
+   * of the text.
+   * Ignored by servers older than the release that added it (see above).
+   *
+   * @generated from field: optional string query = 5;
+   */
+  query?: string;
+
+  /**
+   * Optional tag filter: only videos carrying every one of these tags (at
+   * most 20). Tags match exactly, including case.
+   * Ignored by servers older than the release that added it (see above).
+   *
+   * @generated from field: repeated string tags = 6;
+   */
+  tags: string[] = [];
+
+  /**
+   * Optional visibility filter: "public", "unlisted" or "private".
+   * Ignored by servers older than the release that added it (see above).
+   *
+   * @generated from field: optional string visibility = 7;
+   */
+  visibility?: string;
+
+  /**
+   * Sort order. Unset means created_at_desc.
+   * Ignored by servers older than the release that added it (see above).
+   *
+   * @generated from field: transcodely.v1.VideoListOrder order_by = 8;
+   */
+  orderBy = VideoListOrder.UNSPECIFIED;
+
   constructor(data?: PartialMessage<ListVideosRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3138,6 +3250,10 @@ export class ListVideosRequest extends Message<ListVideosRequest> {
     { no: 2, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 3, name: "status", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 4, name: "app_id", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 5, name: "query", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 6, name: "tags", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 7, name: "visibility", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 8, name: "order_by", kind: "enum", T: proto3.getEnumType(VideoListOrder) },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListVideosRequest {
@@ -4135,7 +4251,8 @@ export class GetStatsResponse extends Message<GetStatsResponse> {
 }
 
 /**
- * One UTC day of playback stats for a video.
+ * One UTC day of playback stats: for one video (GetStats), or summed over
+ * the videos in scope (GetPlaybackSeries).
  *
  * @generated from message transcodely.v1.VideoStatsDay
  */
@@ -4291,7 +4408,8 @@ export class ListTopVideosRequest extends Message<ListTopVideosRequest> {
   endDate?: string;
 
   /**
-   * Maximum number of videos to return (1-100). Defaults to 10.
+   * Maximum number of videos to return, 1 to 100. 0 or unset means the
+   * default, 10.
    *
    * @generated from field: optional int32 limit = 4;
    */
@@ -4449,6 +4567,245 @@ export class TopVideo extends Message<TopVideo> {
 
   static equals(a: TopVideo | PlainMessage<TopVideo> | undefined, b: TopVideo | PlainMessage<TopVideo> | undefined): boolean {
     return proto3.util.equals(TopVideo, a, b);
+  }
+}
+
+/**
+ * Request for an app's (or an organization's) daily playback totals.
+ *
+ * @generated from message transcodely.v1.GetPlaybackSeriesRequest
+ */
+export class GetPlaybackSeriesRequest extends Message<GetPlaybackSeriesRequest> {
+  /**
+   * Optional app filter. API-key callers may omit it (their key's app is used)
+   * or pass their own app; a different app is rejected with PermissionDenied.
+   * Dashboard callers pass it to read one app of their organization; omitted
+   * sums every app of the organization (archived apps excluded).
+   *
+   * @generated from field: optional string app_id = 1;
+   */
+  appId?: string;
+
+  /**
+   * Optional first day of the window, inclusive, YYYY-MM-DD in UTC. Omitted
+   * means 29 days before end_date (a 30-day window).
+   *
+   * @generated from field: optional string start_date = 2;
+   */
+  startDate?: string;
+
+  /**
+   * Optional last day of the window, inclusive, YYYY-MM-DD in UTC. Omitted
+   * means today (UTC).
+   *
+   * @generated from field: optional string end_date = 3;
+   */
+  endDate?: string;
+
+  constructor(data?: PartialMessage<GetPlaybackSeriesRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetPlaybackSeriesRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "app_id", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 2, name: "start_date", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 3, name: "end_date", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetPlaybackSeriesRequest {
+    return new GetPlaybackSeriesRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetPlaybackSeriesRequest {
+    return new GetPlaybackSeriesRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetPlaybackSeriesRequest {
+    return new GetPlaybackSeriesRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetPlaybackSeriesRequest | PlainMessage<GetPlaybackSeriesRequest> | undefined, b: GetPlaybackSeriesRequest | PlainMessage<GetPlaybackSeriesRequest> | undefined): boolean {
+    return proto3.util.equals(GetPlaybackSeriesRequest, a, b);
+  }
+}
+
+/**
+ * Response with daily playback totals over a window.
+ *
+ * @generated from message transcodely.v1.GetPlaybackSeriesResponse
+ */
+export class GetPlaybackSeriesResponse extends Message<GetPlaybackSeriesResponse> {
+  /**
+   * One row per UTC day of the window, oldest first, INCLUDING days without
+   * any playback (all counts 0), so the series can be charted as is. A day
+   * runs from 00:00:00 to 23:59:59 UTC. Each row sums every video in scope,
+   * deleted videos excluded. unique_viewers is the sum of each video's
+   * distinct viewers that day; a viewer session belongs to one video, so
+   * this counts viewer sessions across the app, not distinct people.
+   *
+   * @generated from field: repeated transcodely.v1.VideoStatsDay daily = 1;
+   */
+  daily: VideoStatsDay[] = [];
+
+  /**
+   * Totals across the window.
+   *
+   * @generated from field: transcodely.v1.VideoStatsTotals totals = 2;
+   */
+  totals?: VideoStatsTotals;
+
+  /**
+   * The window actually used, YYYY-MM-DD (UTC), inclusive on both ends.
+   * Echoes the request, with the defaults filled in.
+   *
+   * @generated from field: string start_date = 3;
+   */
+  startDate = "";
+
+  /**
+   * @generated from field: string end_date = 4;
+   */
+  endDate = "";
+
+  constructor(data?: PartialMessage<GetPlaybackSeriesResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetPlaybackSeriesResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "daily", kind: "message", T: VideoStatsDay, repeated: true },
+    { no: 2, name: "totals", kind: "message", T: VideoStatsTotals },
+    { no: 3, name: "start_date", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "end_date", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetPlaybackSeriesResponse {
+    return new GetPlaybackSeriesResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetPlaybackSeriesResponse {
+    return new GetPlaybackSeriesResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetPlaybackSeriesResponse {
+    return new GetPlaybackSeriesResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetPlaybackSeriesResponse | PlainMessage<GetPlaybackSeriesResponse> | undefined, b: GetPlaybackSeriesResponse | PlainMessage<GetPlaybackSeriesResponse> | undefined): boolean {
+    return proto3.util.equals(GetPlaybackSeriesResponse, a, b);
+  }
+}
+
+/**
+ * Request for a download link to a hosted video's original source file.
+ *
+ * @generated from message transcodely.v1.GetSourceDownloadUrlRequest
+ */
+export class GetSourceDownloadUrlRequest extends Message<GetSourceDownloadUrlRequest> {
+  /**
+   * Video ID.
+   *
+   * @generated from field: string video_id = 1;
+   */
+  videoId = "";
+
+  constructor(data?: PartialMessage<GetSourceDownloadUrlRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetSourceDownloadUrlRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "video_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetSourceDownloadUrlRequest {
+    return new GetSourceDownloadUrlRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetSourceDownloadUrlRequest {
+    return new GetSourceDownloadUrlRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetSourceDownloadUrlRequest {
+    return new GetSourceDownloadUrlRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetSourceDownloadUrlRequest | PlainMessage<GetSourceDownloadUrlRequest> | undefined, b: GetSourceDownloadUrlRequest | PlainMessage<GetSourceDownloadUrlRequest> | undefined): boolean {
+    return proto3.util.equals(GetSourceDownloadUrlRequest, a, b);
+  }
+}
+
+/**
+ * A download link to a hosted video's original source file.
+ *
+ * @generated from message transcodely.v1.GetSourceDownloadUrlResponse
+ */
+export class GetSourceDownloadUrlResponse extends Message<GetSourceDownloadUrlResponse> {
+  /**
+   * Signed HTTPS link that downloads the original file. A bearer link:
+   * anyone holding it can download the file until expires_at.
+   *
+   * @generated from field: string download_url = 1;
+   */
+  downloadUrl = "";
+
+  /**
+   * When download_url stops working. Ask again for a fresh link.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * Size of the original file in bytes, when known.
+   *
+   * @generated from field: optional int64 size_bytes = 3;
+   */
+  sizeBytes?: bigint;
+
+  /**
+   * MIME type the original file was stored with (e.g. "video/mp4"), when
+   * known.
+   *
+   * @generated from field: optional string content_type = 4;
+   */
+  contentType?: string;
+
+  constructor(data?: PartialMessage<GetSourceDownloadUrlResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetSourceDownloadUrlResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "download_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "expires_at", kind: "message", T: Timestamp },
+    { no: 3, name: "size_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */, opt: true },
+    { no: 4, name: "content_type", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetSourceDownloadUrlResponse {
+    return new GetSourceDownloadUrlResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetSourceDownloadUrlResponse {
+    return new GetSourceDownloadUrlResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetSourceDownloadUrlResponse {
+    return new GetSourceDownloadUrlResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetSourceDownloadUrlResponse | PlainMessage<GetSourceDownloadUrlResponse> | undefined, b: GetSourceDownloadUrlResponse | PlainMessage<GetSourceDownloadUrlResponse> | undefined): boolean {
+    return proto3.util.equals(GetSourceDownloadUrlResponse, a, b);
   }
 }
 

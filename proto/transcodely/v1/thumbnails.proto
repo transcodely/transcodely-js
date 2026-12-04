@@ -84,7 +84,8 @@ message ThumbnailSpec {
     (buf.validate.field).int32.lte = 2160
   ];
 
-  // JPEG/WebP quality (1-100). Default: 80. Ignored for PNG.
+  // JPEG/WebP quality (1-100). Default: 80. Not allowed with PNG (lossless):
+  // setting it on a PNG thumbnail is refused with `parameter_forbidden`.
   optional int32 quality = 5 [
     (buf.validate.field).int32.gte = 1,
     (buf.validate.field).int32.lte = 100

@@ -451,13 +451,12 @@ message OutputSpec {
   // Only valid for HLS, DASH, or ADAPTIVE streaming types.
   optional DRMConfig drm = 12;
 
-  // Content-aware encoding configuration.
-  // Enables per-title encoding, which tunes this output's CRF to the source
-  // rather than to its quality tier. Requires at least one video rendition that
-  // is not pinned to an explicit bitrate, and a source of at least 120 seconds.
-  // `auto_abr` mode (choose which rungs of a standard ladder to render, for
-  // streaming outputs) is defined but not accepted yet: it is rejected with
-  // `parameter_unsupported`.
+  // Content-aware encoding configuration. Two modes: `per_title` tunes this
+  // output's CRF to the source rather than to its quality tier (needs at
+  // least one video rendition not pinned to an explicit bitrate, and a source
+  // of at least 120 seconds); `auto_abr` expands one seed rendition into a
+  // standard ladder and renders only the rungs the source needs (streaming
+  // outputs only). See ContentAwareConfig for what each mode refuses.
   optional ContentAwareConfig content_aware = 13;
 
   // Encoding mode: "fixed" (default, static CRF) or "auto" (input-aware constrained CRF).
@@ -1028,18 +1027,23 @@ message OutputVariantResult {
 
 // Execution timing and telemetry for a job.
 // Populated after job processing begins. All durations are in milliseconds.
+//
+// The fields marked "internal" describe the platform's own infrastructure
+// rather than your job. They are never populated on JobService, Watch or
+// webhook responses (they are kept in the message for wire compatibility and
+// always read as absent).
 message ExecutionTiming {
-  // Worker instance details
-  optional string instance_id = 1;        // Hetzner server ID
-  optional string instance_type = 2;      // cpx41, ccx33, etc.
-  optional string instance_location = 3;  // fsn1, nbg1, hel1
-  optional int32 vcpu_count = 4;          // Number of vCPUs
-  optional int32 memory_mb = 5;           // Memory in MB
+  // Internal: the transcoding machine. Never populated on customer responses.
+  optional string instance_id = 1;
+  optional string instance_type = 2;
+  optional string instance_location = 3;
+  optional int32 vcpu_count = 4;
+  optional int32 memory_mb = 5;
 
   // Phase durations (all in milliseconds)
-  optional int64 boot_duration_ms = 10;      // Time to boot worker instance
+  optional int64 boot_duration_ms = 10;      // Internal: never populated on customer responses
   optional int64 download_duration_ms = 11;  // Time to download input file
-  optional int64 probe_duration_ms = 12;     // Time to probe input (ffprobe)
+  optional int64 probe_duration_ms = 12;     // Time to inspect the input
   // Encoding time. Captions-only jobs report speech recognition here
   // (audio extract, transcription, gap recovery, correction); on a job with
   // both, it is added to the video encode time.
@@ -1057,19 +1061,21 @@ message ExecutionTiming {
   optional int64 upload_bytes = 22;          // Total output size in bytes
   optional double upload_speed_mbps = 23;    // Upload speed in Mbps
 
-  // Resource usage
-  optional double avg_cpu_percent = 30;   // Average CPU utilization
-  optional double peak_cpu_percent = 31;  // Peak CPU utilization
-  optional int32 avg_memory_mb = 32;      // Average memory usage in MB
-  optional int32 peak_memory_mb = 33;     // Peak memory usage in MB
+  // Internal: resource usage of the transcoding machine. Never populated on
+  // customer responses.
+  optional double avg_cpu_percent = 30;
+  optional double peak_cpu_percent = 31;
+  optional int32 avg_memory_mb = 32;
+  optional int32 peak_memory_mb = 33;
 
   // Chunk encoding (when enabled)
   optional int32 chunk_count = 40;     // Number of parallel chunks
-  optional string chunk_strategy = 41; // gop_aligned, scene_detect, etc.
+  optional string chunk_strategy = 41; // How the input was split, e.g. gop_aligned
 
-  // Exit status
-  optional int32 exit_code = 50;    // Worker exit code (0 = success)
-  optional string exit_reason = 51; // Human-readable exit reason
+  // Internal: the worker process exit status. Never populated on customer
+  // responses; a failure is described by Job.error_code and error_message.
+  optional int32 exit_code = 50;
+  optional string exit_reason = 51;
 }
 
 // A transcoding job with multiple outputs.
@@ -1803,6 +1809,14 @@ message ListJobsRequest {
     (buf.validate.field).map.values = {
       string: {max_len: 1024}
     }
+  ];
+
+  // Only include jobs whose input is this hosted video (the jobs created with
+  // `input_video_id`: captions, translations, insights, highlight clips and any
+  // re-encode of the video). A video of another app or organization matches no
+  // jobs; it is not an error. Combines with every other filter (AND).
+  optional string input_video_id = 8 [
+    (buf.validate.field).string.pattern = "^vid_[a-zA-Z0-9_-]+$"
   ];
 }
 

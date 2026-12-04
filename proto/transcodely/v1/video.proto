@@ -385,6 +385,34 @@ service VideoService {
   // One progress export. While it is ready, the response carries a
   // download link valid for one hour, made fresh on every call.
   rpc GetProgressExport(GetProgressExportRequest) returns (GetProgressExportResponse);
+
+  // Get a short-lived download link for a hosted video's ORIGINAL source
+  // file, exactly as it was uploaded or ingested, while Transcodely still
+  // stores it. Sources are kept for the app's retention window after the
+  // video is ready (delete_source_after_days, 7 days by default), or for as
+  // long as the video is pinned (source_pinned).
+  //
+  // Refused with failed_precondition when there is no stored source to hand
+  // out: it was deleted by retention (source_deleted_at is set), the video's
+  // source never lived in Transcodely storage (a video created by a job that
+  // read from your own storage), or the upload has not completed. A video of
+  // another app or organization is not_found. Needs the member role or above
+  // in the dashboard; the viewer role is refused.
+  //
+  // The link is a bearer link: anyone holding it can download the file until
+  // expires_at (one hour by default), so do not log or share it. A new link is
+  // made on every call. A browser following it saves the file rather than
+  // playing it, named after the video's title (or its id when untitled) with
+  // the original's extension; the name of the file as uploaded is not kept.
+  // The download itself is not billed.
+  rpc GetSourceDownloadUrl(GetSourceDownloadUrlRequest) returns (GetSourceDownloadUrlResponse);
+
+  // Daily playback totals for an app, or for every app of the organization:
+  // plays, approximate watch time and unique viewers per UTC day, over a
+  // window of at most 90 days. The same rollup GetStats and ListTopVideos
+  // read, so the numbers agree with them, and it lags real time by up to an
+  // hour in the same way. Needs the member role or above in the dashboard.
+  rpc GetPlaybackSeries(GetPlaybackSeriesRequest) returns (GetPlaybackSeriesResponse);
 }
 
 // =============================================================================
@@ -763,6 +791,11 @@ message VideoRendition {
 
   // Encoded file size in bytes.
   int64 size_bytes = 7;
+
+  // Quality tier this rendition was encoded and billed at: "economy",
+  // "standard" or "premium", as recorded on the job that produced it (not
+  // the app's current setting). Absent when that was not recorded.
+  optional string quality_tier = 8;
 }
 
 // A caption/subtitle track attached to a video for playback.
@@ -984,8 +1017,8 @@ message CreateUploadRequest {
   // job's output carries a "generate" subtitle track (language auto-detected,
   // WebVTT), produced by the same job — and on the same worker — as the
   // encode, and listed in the video's streaming manifest so players discover
-  // it natively. Billed as the per-source-minute captions fee on that job;
-  // the fee is only charged when a caption track is actually delivered. The
+  // it natively. Included with hosting: the captions line appears on the
+  // job's fees at EUR 0 (list price; a custom rate card can differ). The
   // track surfaces as Video.text_tracks once ready. Unset or false = no
   // captions.
   optional bool auto_captions = 11;
@@ -1178,8 +1211,8 @@ message CreateFromUrlRequest {
   // job's output carries a "generate" subtitle track (language auto-detected,
   // WebVTT), produced by the same job — and on the same worker — as the
   // encode, and listed in the video's streaming manifest so players discover
-  // it natively. Billed as the per-source-minute captions fee on that job;
-  // the fee is only charged when a caption track is actually delivered. The
+  // it natively. Included with hosting: the captions line appears on the
+  // job's fees at EUR 0 (list price; a custom rate card can differ). The
   // track surfaces as Video.text_tracks once ready. Unset or false = no
   // captions.
   optional bool auto_captions = 9;
@@ -1529,8 +1562,8 @@ message CreateMultipartUploadRequest {
   // job's output carries a "generate" subtitle track (language auto-detected,
   // WebVTT), produced by the same job — and on the same worker — as the
   // encode, and listed in the video's streaming manifest so players discover
-  // it natively. Billed as the per-source-minute captions fee on that job;
-  // the fee is only charged when a caption track is actually delivered. The
+  // it natively. Included with hosting: the captions line appears on the
+  // job's fees at EUR 0 (list price; a custom rate card can differ). The
   // track surfaces as Video.text_tracks once ready. Unset or false = no
   // captions.
   optional bool auto_captions = 16;
@@ -1732,13 +1765,23 @@ message GetVideoResponse {
 }
 
 // Request to list videos.
+//
+// query, tags, visibility and order_by were added after API release 5.53.1.
+// They are additive, so no Transcodely-Version moves for them (the calendar
+// version only gates breaking changes; see internal/apiversion). An older
+// server does not know them and ignores them as unknown fields: the list
+// comes back unfiltered, newest first, with no error. Do not rely on them
+// against a server that may predate them.
 message ListVideosRequest {
-  // Maximum number of videos to return (1-100).
+  // Maximum number of videos to return, 1 to 100. 0 or unset means the
+  // default, 20.
   int32 page_size = 1 [
-    (buf.validate.field).int32 = {gte: 1, lte: 100}
+    (buf.validate.field).int32 = {gte: 0, lte: 100}
   ];
 
-  // Pagination token from a previous ListVideosResponse.
+  // Pagination token from a previous ListVideosResponse. A token is only
+  // valid with the same filters and order_by it was issued for; presenting it
+  // with any of them changed is refused with invalid_argument.
   optional string page_token = 2;
 
   // Optional filter by status (e.g., "ready", "processing").
@@ -1751,6 +1794,63 @@ message ListVideosRequest {
   optional string app_id = 4 [
     (buf.validate.field).string.pattern = "^app_[a-zA-Z0-9_-]+$"
   ];
+
+  // Optional text search, 1 to 200 characters. A video matches when its
+  // title, its description, or any one of its tags contains the text as a
+  // substring, ignoring case (so "intro" matches the title "Course Intro"
+  // and the tag "INTRO-2"). The text is matched literally: "%" and "_" are
+  // ordinary characters, not wildcards. Leading and trailing spaces are part
+  // of the text.
+  // Ignored by servers older than the release that added it (see above).
+  optional string query = 5 [(buf.validate.field).string = {
+    min_len: 1,
+    max_len: 200
+  }];
+
+  // Optional tag filter: only videos carrying every one of these tags (at
+  // most 20). Tags match exactly, including case.
+  // Ignored by servers older than the release that added it (see above).
+  repeated string tags = 6 [(buf.validate.field).repeated = {
+    max_items: 20,
+    items: {
+      string: {
+        min_len: 1,
+        max_len: 200
+      }
+    }
+  }];
+
+  // Optional visibility filter: "public", "unlisted" or "private".
+  // Ignored by servers older than the release that added it (see above).
+  optional string visibility = 7 [(buf.validate.field).string = {
+    in: [
+      "public",
+      "unlisted",
+      "private"
+    ]
+  }];
+
+  // Sort order. Unset means created_at_desc.
+  // Ignored by servers older than the release that added it (see above).
+  VideoListOrder order_by = 8 [(buf.validate.field).enum.defined_only = true];
+}
+
+// The order ListVideos returns videos in. Every order breaks ties on the
+// video id, so paging never skips or repeats a video.
+enum VideoListOrder {
+  // Not set: the same as VIDEO_LIST_ORDER_CREATED_AT_DESC.
+  VIDEO_LIST_ORDER_UNSPECIFIED = 0;
+  // Newest first (the default). Ties: id descending.
+  VIDEO_LIST_ORDER_CREATED_AT_DESC = 1;
+  // By title A to Z, ignoring case. Untitled videos come last. Ties: id
+  // ascending.
+  VIDEO_LIST_ORDER_TITLE_ASC = 2;
+  // Longest first, by duration_seconds. Videos with no duration yet (still
+  // processing, or failed) come last. Ties: id descending.
+  VIDEO_LIST_ORDER_DURATION_DESC = 3;
+  // Largest first, by output_size_bytes (the stored renditions, not the
+  // original source). Ties: id descending.
+  VIDEO_LIST_ORDER_SIZE_DESC = 4;
 }
 
 // Response from listing videos.
@@ -2067,7 +2167,8 @@ message GetStatsResponse {
   VideoStatsTotals totals = 2;
 }
 
-// One UTC day of playback stats for a video.
+// One UTC day of playback stats: for one video (GetStats), or summed over
+// the videos in scope (GetPlaybackSeries).
 message VideoStatsDay {
   // Calendar day in YYYY-MM-DD format (UTC).
   string date = 1;
@@ -2114,9 +2215,10 @@ message ListTopVideosRequest {
   optional string start_date = 2;
   optional string end_date = 3;
 
-  // Maximum number of videos to return (1-100). Defaults to 10.
+  // Maximum number of videos to return, 1 to 100. 0 or unset means the
+  // default, 10.
   optional int32 limit = 4 [
-    (buf.validate.field).int32 = {gte: 1, lte: 100}
+    (buf.validate.field).int32 = {gte: 0, lte: 100}
   ];
 }
 
@@ -2147,6 +2249,72 @@ message TopVideo {
   // Unique viewers over the range, summed per day (a viewer active on N days
   // counts N times; exact for a single-day range). See VideoStatsTotals.
   int64 unique_viewers = 6;
+}
+
+// Request for an app's (or an organization's) daily playback totals.
+message GetPlaybackSeriesRequest {
+  // Optional app filter. API-key callers may omit it (their key's app is used)
+  // or pass their own app; a different app is rejected with PermissionDenied.
+  // Dashboard callers pass it to read one app of their organization; omitted
+  // sums every app of the organization (archived apps excluded).
+  optional string app_id = 1 [(buf.validate.field).string.pattern = "^app_[a-zA-Z0-9_-]+$"];
+
+  // Optional first day of the window, inclusive, YYYY-MM-DD in UTC. Omitted
+  // means 29 days before end_date (a 30-day window).
+  optional string start_date = 2;
+
+  // Optional last day of the window, inclusive, YYYY-MM-DD in UTC. Omitted
+  // means today (UTC).
+  optional string end_date = 3;
+}
+
+// Response with daily playback totals over a window.
+message GetPlaybackSeriesResponse {
+  // One row per UTC day of the window, oldest first, INCLUDING days without
+  // any playback (all counts 0), so the series can be charted as is. A day
+  // runs from 00:00:00 to 23:59:59 UTC. Each row sums every video in scope,
+  // deleted videos excluded. unique_viewers is the sum of each video's
+  // distinct viewers that day; a viewer session belongs to one video, so
+  // this counts viewer sessions across the app, not distinct people.
+  repeated VideoStatsDay daily = 1;
+
+  // Totals across the window.
+  VideoStatsTotals totals = 2;
+
+  // The window actually used, YYYY-MM-DD (UTC), inclusive on both ends.
+  // Echoes the request, with the defaults filled in.
+  string start_date = 3;
+  string end_date = 4;
+}
+
+// Request for a download link to a hosted video's original source file.
+message GetSourceDownloadUrlRequest {
+  // Video ID.
+  string video_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1,
+      max_len: 32,
+      pattern: "^vid_[a-zA-Z0-9_-]+$"
+    }
+  ];
+}
+
+// A download link to a hosted video's original source file.
+message GetSourceDownloadUrlResponse {
+  // Signed HTTPS link that downloads the original file. A bearer link:
+  // anyone holding it can download the file until expires_at.
+  string download_url = 1;
+
+  // When download_url stops working. Ask again for a fresh link.
+  google.protobuf.Timestamp expires_at = 2;
+
+  // Size of the original file in bytes, when known.
+  optional int64 size_bytes = 3;
+
+  // MIME type the original file was stored with (e.g. "video/mp4"), when
+  // known.
+  optional string content_type = 4;
 }
 
 // =============================================================================

@@ -797,13 +797,12 @@ export class OutputSpec extends Message<OutputSpec> {
   drm?: DRMConfig;
 
   /**
-   * Content-aware encoding configuration.
-   * Enables per-title encoding, which tunes this output's CRF to the source
-   * rather than to its quality tier. Requires at least one video rendition that
-   * is not pinned to an explicit bitrate, and a source of at least 120 seconds.
-   * `auto_abr` mode (choose which rungs of a standard ladder to render, for
-   * streaming outputs) is defined but not accepted yet: it is rejected with
-   * `parameter_unsupported`.
+   * Content-aware encoding configuration. Two modes: `per_title` tunes this
+   * output's CRF to the source rather than to its quality tier (needs at
+   * least one video rendition not pinned to an explicit bitrate, and a source
+   * of at least 120 seconds); `auto_abr` expands one seed rendition into a
+   * standard ladder and renders only the rungs the source needs (streaming
+   * outputs only). See ContentAwareConfig for what each mode refuses.
    *
    * @generated from field: optional transcodely.v1.ContentAwareConfig content_aware = 13;
    */
@@ -2293,42 +2292,37 @@ export class OutputVariantResult extends Message<OutputVariantResult> {
  * Execution timing and telemetry for a job.
  * Populated after job processing begins. All durations are in milliseconds.
  *
+ * The fields marked "internal" describe the platform's own infrastructure
+ * rather than your job. They are never populated on JobService, Watch or
+ * webhook responses (they are kept in the message for wire compatibility and
+ * always read as absent).
+ *
  * @generated from message transcodely.v1.ExecutionTiming
  */
 export class ExecutionTiming extends Message<ExecutionTiming> {
   /**
-   * Worker instance details
-   *
-   * Hetzner server ID
+   * Internal: the transcoding machine. Never populated on customer responses.
    *
    * @generated from field: optional string instance_id = 1;
    */
   instanceId?: string;
 
   /**
-   * cpx41, ccx33, etc.
-   *
    * @generated from field: optional string instance_type = 2;
    */
   instanceType?: string;
 
   /**
-   * fsn1, nbg1, hel1
-   *
    * @generated from field: optional string instance_location = 3;
    */
   instanceLocation?: string;
 
   /**
-   * Number of vCPUs
-   *
    * @generated from field: optional int32 vcpu_count = 4;
    */
   vcpuCount?: number;
 
   /**
-   * Memory in MB
-   *
    * @generated from field: optional int32 memory_mb = 5;
    */
   memoryMb?: number;
@@ -2336,7 +2330,7 @@ export class ExecutionTiming extends Message<ExecutionTiming> {
   /**
    * Phase durations (all in milliseconds)
    *
-   * Time to boot worker instance
+   * Internal: never populated on customer responses
    *
    * @generated from field: optional int64 boot_duration_ms = 10;
    */
@@ -2350,7 +2344,7 @@ export class ExecutionTiming extends Message<ExecutionTiming> {
   downloadDurationMs?: bigint;
 
   /**
-   * Time to probe input (ffprobe)
+   * Time to inspect the input
    *
    * @generated from field: optional int64 probe_duration_ms = 12;
    */
@@ -2418,31 +2412,24 @@ export class ExecutionTiming extends Message<ExecutionTiming> {
   uploadSpeedMbps?: number;
 
   /**
-   * Resource usage
-   *
-   * Average CPU utilization
+   * Internal: resource usage of the transcoding machine. Never populated on
+   * customer responses.
    *
    * @generated from field: optional double avg_cpu_percent = 30;
    */
   avgCpuPercent?: number;
 
   /**
-   * Peak CPU utilization
-   *
    * @generated from field: optional double peak_cpu_percent = 31;
    */
   peakCpuPercent?: number;
 
   /**
-   * Average memory usage in MB
-   *
    * @generated from field: optional int32 avg_memory_mb = 32;
    */
   avgMemoryMb?: number;
 
   /**
-   * Peak memory usage in MB
-   *
    * @generated from field: optional int32 peak_memory_mb = 33;
    */
   peakMemoryMb?: number;
@@ -2457,24 +2444,21 @@ export class ExecutionTiming extends Message<ExecutionTiming> {
   chunkCount?: number;
 
   /**
-   * gop_aligned, scene_detect, etc.
+   * How the input was split, e.g. gop_aligned
    *
    * @generated from field: optional string chunk_strategy = 41;
    */
   chunkStrategy?: string;
 
   /**
-   * Exit status
-   *
-   * Worker exit code (0 = success)
+   * Internal: the worker process exit status. Never populated on customer
+   * responses; a failure is described by Job.error_code and error_message.
    *
    * @generated from field: optional int32 exit_code = 50;
    */
   exitCode?: number;
 
   /**
-   * Human-readable exit reason
-   *
    * @generated from field: optional string exit_reason = 51;
    */
   exitReason?: string;
@@ -3841,6 +3825,16 @@ export class ListJobsRequest extends Message<ListJobsRequest> {
    */
   metadata: { [key: string]: string } = {};
 
+  /**
+   * Only include jobs whose input is this hosted video (the jobs created with
+   * `input_video_id`: captions, translations, insights, highlight clips and any
+   * re-encode of the video). A video of another app or organization matches no
+   * jobs; it is not an error. Combines with every other filter (AND).
+   *
+   * @generated from field: optional string input_video_id = 8;
+   */
+  inputVideoId?: string;
+
   constructor(data?: PartialMessage<ListJobsRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3856,6 +3850,7 @@ export class ListJobsRequest extends Message<ListJobsRequest> {
     { no: 5, name: "created_before", kind: "message", T: Timestamp, opt: true },
     { no: 6, name: "statuses", kind: "enum", T: proto3.getEnumType(JobStatus), repeated: true },
     { no: 7, name: "metadata", kind: "map", K: 9 /* ScalarType.STRING */, V: {kind: "scalar", T: 9 /* ScalarType.STRING */} },
+    { no: 8, name: "input_video_id", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListJobsRequest {

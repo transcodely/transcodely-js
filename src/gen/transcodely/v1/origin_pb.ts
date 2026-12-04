@@ -745,6 +745,8 @@ export class Origin extends Message<Origin> {
   /**
    * S3-specific configuration (only set if provider is S3).
    * Note: credentials are not included in responses for security.
+   * Never set for a managed origin (provider TRANSCODELY): its storage is
+   * the platform's, not configuration you manage.
    *
    * @generated from field: transcodely.v1.S3OriginConfig s3 = 10;
    */

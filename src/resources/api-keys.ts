@@ -16,7 +16,12 @@ import type { CallOptions, Transport } from "../transport/transport.js";
 export class ApiKeys {
   constructor(private readonly transport: Transport) {}
 
-  /** Returns the new API key — note `secret` is only available on the response, never refetched. */
+  /**
+   * Returns the new API key — note `secret` is only available on the response, never refetched.
+   *
+   * Only a dashboard session can create keys: called with an API key, this
+   * rejects with `PermissionError` (an API key cannot create another API key).
+   */
   create(req: PartialMessage<CreateAPIKeyRequest>, opts?: CallOptions) {
     return this.transport.unary(
       APIKeyService,
@@ -55,6 +60,11 @@ export class ApiKeys {
     });
   }
 
+  /**
+   * Revokes a key; it can no longer authenticate. Called with an API key, this
+   * can revoke only that same key — any other id rejects with
+   * `PermissionError`. Revoke other keys from the dashboard.
+   */
   async revoke(id: string, opts?: CallOptions): Promise<APIKey> {
     const res = await this.transport.unary(
       APIKeyService,
