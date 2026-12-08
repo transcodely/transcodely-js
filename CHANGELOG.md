@@ -4,6 +4,13 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.31](https://github.com/transcodely/transcodely-js/compare/v0.3.30...v0.3.31) (2026-12-08)
+
+
+### Features
+
+* sync api 5.55 (viewer ticket on private videos) ([#125](https://github.com/transcodely/transcodely-js/issues/125)) ([cc32f73](https://github.com/transcodely/transcodely-js/commit/cc32f73bdc734dc9265e8f2b0bdb0b1a4e7e2daa))
+
 ## [0.3.30](https://github.com/transcodely/transcodely-js/compare/v0.3.29...v0.3.30) (2026-12-04)
 
 
