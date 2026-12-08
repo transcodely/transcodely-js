@@ -560,6 +560,15 @@ message Video {
   // expiring on token-auth apps, unsigned otherwise — same rules and per-request
   // re-issuance as playback_url. Absent when the video has no generated poster.
   optional string poster_url = 23;
+  // Opaque, short-lived credential that lets a player of this PRIVATE video
+  // report its playback analytics (plays, watch time and stall reports) to
+  // Transcodely's playback beacon, as the beacon body's viewer_ticket.
+  // Populated together with playback_url and on private videos only: public
+  // and unlisted videos need none. Re-issued on every read, like
+  // playback_url, and valid for 15 minutes past it. It grants no access to
+  // the video itself and names no viewer, so it never records viewer
+  // progress. Treat it like playback_url: do not log it.
+  optional string viewer_ticket = 62;
   optional double duration_seconds = 24;
 
   // Animated hover-preview URLs, populated when the video was created with

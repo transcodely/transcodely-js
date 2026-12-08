@@ -588,6 +588,20 @@ export class Video extends Message<Video> {
   posterUrl?: string;
 
   /**
+   * Opaque, short-lived credential that lets a player of this PRIVATE video
+   * report its playback analytics (plays, watch time and stall reports) to
+   * Transcodely's playback beacon, as the beacon body's viewer_ticket.
+   * Populated together with playback_url and on private videos only: public
+   * and unlisted videos need none. Re-issued on every read, like
+   * playback_url, and valid for 15 minutes past it. It grants no access to
+   * the video itself and names no viewer, so it never records viewer
+   * progress. Treat it like playback_url: do not log it.
+   *
+   * @generated from field: optional string viewer_ticket = 62;
+   */
+  viewerTicket?: string;
+
+  /**
    * @generated from field: optional double duration_seconds = 24;
    */
   durationSeconds?: number;
@@ -921,6 +935,7 @@ export class Video extends Message<Video> {
     { no: 21, name: "embed_url", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 22, name: "embed_code", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 23, name: "poster_url", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+    { no: 62, name: "viewer_ticket", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 24, name: "duration_seconds", kind: "scalar", T: 1 /* ScalarType.DOUBLE */, opt: true },
     { no: 44, name: "hover_preview_url", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 45, name: "hover_preview_mp4_url", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
