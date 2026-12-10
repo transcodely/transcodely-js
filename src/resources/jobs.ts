@@ -6,6 +6,8 @@ import {
   ConfirmJobRequest,
   CreateJobRequest,
   GetJobRequest,
+  GetOutputDownloadUrlRequest,
+  type GetOutputDownloadUrlResponse,
   type Job,
   JobStatus,
   ListJobsRequest,
@@ -123,6 +125,38 @@ export class Jobs {
       opts,
     );
     return res.job!;
+  }
+
+  /**
+   * A short-lived download link for one completed output file of a job that
+   * writes to Transcodely-managed storage. A browser following it saves the
+   * file (named after the file as it is stored) rather than playing it.
+   * Returns the full response: `downloadUrl`, `expiresAt` (one hour by
+   * default), `filename`, `contentType`, and `sizeBytes` when known.
+   *
+   * Only single-file outputs (mp4, webm, mov, mkv) can be downloaded. Rejects
+   * with `PreconditionError` whose `code` is `output_not_single_file` for an
+   * HLS, DASH or adaptive output (play it through `JobOutput.signedUrl`),
+   * `output_not_completed` while the output has not completed,
+   * `output_not_managed` when the job writes to your own storage, and
+   * `output_deleted` when the file is no longer stored; with `NotFoundError`
+   * for a job of another app or an output that is not one of this job's.
+   *
+   * The link is a bearer link: anyone holding it can download the file until
+   * `expiresAt`, so do not log or share it. A new link is made on every call,
+   * and the download itself is not billed.
+   */
+  getOutputDownloadUrl(
+    jobId: string,
+    outputId: string,
+    opts?: CallOptions,
+  ): Promise<GetOutputDownloadUrlResponse> {
+    return this.transport.unary(
+      JobService,
+      JobService.methods.getOutputDownloadUrl,
+      new GetOutputDownloadUrlRequest({ jobId, outputId }),
+      opts,
+    );
   }
 
   /** Stream live updates for a job. Auto-reconnects on transient failures and

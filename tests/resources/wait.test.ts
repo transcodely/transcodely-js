@@ -151,6 +151,17 @@ describe("videos.waitUntilReady", () => {
     );
   });
 
+  it("rejects with VideoFailedError for an upload made with processing none (status uploaded)", async () => {
+    const t = transport();
+    vi.spyOn(t, "stream").mockImplementation(stream([event(video("uploaded"), "snapshot")]) as never);
+    const err = await new Videos(t).waitUntilReady("vid_a1b2c3d4e5f6g7").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(VideoFailedError);
+    expect((err as VideoFailedError).video.status).toBe("uploaded");
+    expect((err as VideoFailedError).message).toBe(
+      "Video vid_a1b2c3d4e5f6g7 was uploaded with processing none and will not become ready",
+    );
+  });
+
   it("polls when the stream cannot be used", async () => {
     const t = transport();
     vi.spyOn(t, "stream").mockImplementation(stream([], new APIError({ message: "proxy" })) as never);

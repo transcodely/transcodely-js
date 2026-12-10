@@ -65,6 +65,17 @@ export enum VideoStatus {
    * @generated from enum value: VIDEO_STATUS_DELETED = 6;
    */
   DELETED = 6,
+
+  /**
+   * The upload completed and the source file is stored, but nothing was
+   * encoded: the upload was created with processing "none". The video has
+   * no renditions and is not playable. Use it as a job input
+   * (JobService.Create input_video_id); jobs run on it leave this status
+   * unchanged. Final until the video is deleted.
+   *
+   * @generated from enum value: VIDEO_STATUS_UPLOADED = 7;
+   */
+  UPLOADED = 7,
 }
 // Retrieve enum metadata with: proto3.getEnumType(VideoStatus)
 proto3.util.setEnumType(VideoStatus, "transcodely.v1.VideoStatus", [
@@ -75,6 +86,46 @@ proto3.util.setEnumType(VideoStatus, "transcodely.v1.VideoStatus", [
   { no: 4, name: "VIDEO_STATUS_ERROR" },
   { no: 5, name: "VIDEO_STATUS_ARCHIVED" },
   { no: 6, name: "VIDEO_STATUS_DELETED" },
+  { no: 7, name: "VIDEO_STATUS_UPLOADED" },
+]);
+
+/**
+ * What happens when an upload completes (CreateUploadRequest.processing).
+ *
+ * @generated from enum transcodely.v1.UploadProcessing
+ */
+export enum UploadProcessing {
+  /**
+   * Not set: the same as UPLOAD_PROCESSING_AUTO.
+   *
+   * @generated from enum value: UPLOAD_PROCESSING_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Encode the video for playback as soon as the upload completes: the
+   * app's default adaptive ladder, or the preset named on the request. The
+   * video moves to "processing", then "ready".
+   *
+   * @generated from enum value: UPLOAD_PROCESSING_AUTO = 1;
+   */
+  AUTO = 1,
+
+  /**
+   * Store the source file and encode nothing. The video moves to "uploaded"
+   * and is used as the input of the jobs you create yourself
+   * (JobService.Create input_video_id). No transcode is run or billed for
+   * the upload itself.
+   *
+   * @generated from enum value: UPLOAD_PROCESSING_NONE = 2;
+   */
+  NONE = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(UploadProcessing)
+proto3.util.setEnumType(UploadProcessing, "transcodely.v1.UploadProcessing", [
+  { no: 0, name: "UPLOAD_PROCESSING_UNSPECIFIED" },
+  { no: 1, name: "UPLOAD_PROCESSING_AUTO" },
+  { no: 2, name: "UPLOAD_PROCESSING_NONE" },
 ]);
 
 /**
@@ -489,7 +540,12 @@ export class Video extends Message<Video> {
   source = "";
 
   /**
-   * Current lifecycle status.
+   * Current lifecycle status: "uploading" (waiting for the upload to
+   * complete), "processing" (being encoded), "ready" (playable), "uploaded"
+   * (the source is stored and nothing was encoded, see
+   * CreateUploadRequest.processing), "error" (failed, see error_message),
+   * "archived" or "deleted". New statuses may be added, so treat an unknown
+   * one as not playable.
    *
    * @generated from field: string status = 4;
    */
@@ -789,7 +845,10 @@ export class Video extends Message<Video> {
    *
    * Whether this video's source file is retained. Source files are deleted
    * when the app's retention window ends (HostingConfig.delete_source_after_days,
-   * 7 days after the video is ready by default); a pinned source is kept until
+   * 7 days after the video is ready by default, or after its upload completed
+   * for a video uploaded with processing "none", whose window is never longer
+   * than the platform's default source retention, currently 7 days); a
+   * pinned source is kept until
    * it is unpinned or the video is deleted. Retained sources are billed as
    * hosted storage at the standard storage rate and appear on the invoice as
    * "Retained source videos". Set via UpdateVideo.
@@ -819,10 +878,12 @@ export class Video extends Message<Video> {
 
   /**
    * When the source file will be deleted, server-computed: the scheduled
-   * deletion time once one is set, otherwise ready_at plus the app's retention
-   * window, and never sooner than 72 hours from now. Absent when the source is
-   * pinned, already deleted, or not deleted by retention at all (the video is
-   * not ready, or has no stored source). Read-only.
+   * deletion time once one is set, otherwise ready_at (or, for a video in
+   * status "uploaded", the time its upload completed) plus the app's
+   * retention window, and never sooner than 72 hours from now. Absent when
+   * the source is pinned, already deleted, or not deleted by retention at all
+   * (the video is neither ready nor uploaded, or has no stored source).
+   * Read-only.
    *
    * @generated from field: optional google.protobuf.Timestamp source_expires_at = 55;
    */
@@ -911,6 +972,18 @@ export class Video extends Message<Video> {
    */
   object = "";
 
+  /**
+   * When the whole video is deleted automatically: its source, renditions and
+   * every file jobs wrote for it in Transcodely storage, as VideoService.Delete
+   * would, with the video.deleted webhook. Outputs that jobs wrote to your own
+   * storage are never touched. Deletion runs within about an hour after this
+   * time. Set on create (expires_at) or with UpdateVideo; absent when the
+   * video does not expire.
+   *
+   * @generated from field: optional google.protobuf.Timestamp expires_at = 63;
+   */
+  expiresAt?: Timestamp;
+
   constructor(data?: PartialMessage<Video>) {
     super();
     proto3.util.initPartial(data, this);
@@ -962,6 +1035,7 @@ export class Video extends Message<Video> {
     { no: 60, name: "free_trial", kind: "message", T: VideoFreeTrial, opt: true },
     { no: 61, name: "truncation", kind: "message", T: VideoTruncation, opt: true },
     { no: 43, name: "object", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 63, name: "expires_at", kind: "message", T: Timestamp, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Video {
@@ -1559,6 +1633,49 @@ export class CreateUploadRequest extends Message<CreateUploadRequest> {
    */
   freeTrial?: FreeTrialOptions;
 
+  /**
+   * What happens when the upload completes. "auto" (the default) encodes the
+   * video for playback: the app's default adaptive ladder, or preset when
+   * given. "none" stores the source file and encodes nothing: the video
+   * settles in status "uploaded", with no renditions and no playback, and
+   * you run your own jobs on it with JobService.Create input_video_id. Its
+   * source file is deleted when its retention window ends, counted from when
+   * the upload completed, with the same warning as any other source: the
+   * app's HostingConfig.delete_source_after_days, but never longer than the
+   * platform's default source retention (currently 7 days; on a deployment
+   * without a default, the app's own setting applies). To keep it longer, pin
+   * it (source_pinned); a retained source is billed as "Retained source
+   * videos".
+   *
+   * "none" encodes nothing, so the options that shape the automatic encode
+   * cannot be combined with it: preset, hover_previews, auto_captions,
+   * auto_insights, auto_translations, cue_style, highlights and free_trial
+   * are rejected alongside it with `invalid_argument`, error code
+   * `parameter_incompatible`. With "none", content_type must also be a
+   * video/* or audio/* type, or application/octet-stream when the type is
+   * unknown; anything else is rejected with `invalid_argument`, error code
+   * `parameter_invalid` on content_type.
+   *
+   * @generated from field: transcodely.v1.UploadProcessing processing = 18;
+   */
+  processing = UploadProcessing.UNSPECIFIED;
+
+  /**
+   * Delete the whole video at this time: its source file, every rendition
+   * and every file jobs wrote for it in Transcodely storage (JobService.Create
+   * input_video_id), exactly as VideoService.Delete would, including the
+   * video.deleted webhook. Outputs that jobs wrote to your own storage (an
+   * output_origin of yours) are never touched. Deletion runs within about an hour after
+   * expires_at. Must be at least one hour and at most 3650 days in the
+   * future; otherwise the request is rejected with `invalid_argument`, error
+   * code `parameter_out_of_range` on expires_at. Applies whatever else is
+   * set on the video, source_pinned included. Change or clear it later with
+   * UpdateVideo. Unset: the video is kept until you delete it.
+   *
+   * @generated from field: optional google.protobuf.Timestamp expires_at = 19;
+   */
+  expiresAt?: Timestamp;
+
   constructor(data?: PartialMessage<CreateUploadRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1584,6 +1701,8 @@ export class CreateUploadRequest extends Message<CreateUploadRequest> {
     { no: 15, name: "auto_translations", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 16, name: "cue_style", kind: "message", T: CueStyle, opt: true },
     { no: 17, name: "free_trial", kind: "message", T: FreeTrialOptions, opt: true },
+    { no: 18, name: "processing", kind: "enum", T: proto3.getEnumType(UploadProcessing) },
+    { no: 19, name: "expires_at", kind: "message", T: Timestamp, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateUploadRequest {
@@ -1708,7 +1827,9 @@ export class CompleteUploadRequest extends Message<CompleteUploadRequest> {
  */
 export class CompleteUploadResponse extends Message<CompleteUploadResponse> {
   /**
-   * The video (status transitions to "processing").
+   * The video: status "processing" (or "error", when its transcode could not
+   * be started), or "uploaded" when the upload was created with processing
+   * "none".
    *
    * @generated from field: transcodely.v1.Video video = 1;
    */
@@ -1950,6 +2071,22 @@ export class CreateFromUrlRequest extends Message<CreateFromUrlRequest> {
    */
   freeTrial?: FreeTrialOptions;
 
+  /**
+   * Delete the whole video at this time: its source file, every rendition
+   * and every file jobs wrote for it in Transcodely storage (JobService.Create
+   * input_video_id), exactly as VideoService.Delete would, including the
+   * video.deleted webhook. Outputs that jobs wrote to your own storage (an
+   * output_origin of yours) are never touched. Deletion runs within about an hour after
+   * expires_at. Must be at least one hour and at most 3650 days in the
+   * future; otherwise the request is rejected with `invalid_argument`, error
+   * code `parameter_out_of_range` on expires_at. Applies whatever else is
+   * set on the video, source_pinned included. Change or clear it later with
+   * UpdateVideo. Unset: the video is kept until you delete it.
+   *
+   * @generated from field: optional google.protobuf.Timestamp expires_at = 16;
+   */
+  expiresAt?: Timestamp;
+
   constructor(data?: PartialMessage<CreateFromUrlRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1973,6 +2110,7 @@ export class CreateFromUrlRequest extends Message<CreateFromUrlRequest> {
     { no: 13, name: "auto_translations", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 14, name: "cue_style", kind: "message", T: CueStyle, opt: true },
     { no: 15, name: "free_trial", kind: "message", T: FreeTrialOptions, opt: true },
+    { no: 16, name: "expires_at", kind: "message", T: Timestamp, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateFromUrlRequest {
@@ -2688,6 +2826,49 @@ export class CreateMultipartUploadRequest extends Message<CreateMultipartUploadR
    */
   freeTrial?: FreeTrialOptions;
 
+  /**
+   * What happens when the upload completes. "auto" (the default) encodes the
+   * video for playback: the app's default adaptive ladder, or preset when
+   * given. "none" stores the source file and encodes nothing: the video
+   * settles in status "uploaded", with no renditions and no playback, and
+   * you run your own jobs on it with JobService.Create input_video_id. Its
+   * source file is deleted when its retention window ends, counted from when
+   * the upload completed, with the same warning as any other source: the
+   * app's HostingConfig.delete_source_after_days, but never longer than the
+   * platform's default source retention (currently 7 days; on a deployment
+   * without a default, the app's own setting applies). To keep it longer, pin
+   * it (source_pinned); a retained source is billed as "Retained source
+   * videos".
+   *
+   * "none" encodes nothing, so the options that shape the automatic encode
+   * cannot be combined with it: preset, hover_previews, auto_captions,
+   * auto_insights, auto_translations, cue_style, highlights and free_trial
+   * are rejected alongside it with `invalid_argument`, error code
+   * `parameter_incompatible`. With "none", content_type must also be a
+   * video/* or audio/* type, or application/octet-stream when the type is
+   * unknown; anything else is rejected with `invalid_argument`, error code
+   * `parameter_invalid` on content_type.
+   *
+   * @generated from field: transcodely.v1.UploadProcessing processing = 23;
+   */
+  processing = UploadProcessing.UNSPECIFIED;
+
+  /**
+   * Delete the whole video at this time: its source file, every rendition
+   * and every file jobs wrote for it in Transcodely storage (JobService.Create
+   * input_video_id), exactly as VideoService.Delete would, including the
+   * video.deleted webhook. Outputs that jobs wrote to your own storage (an
+   * output_origin of yours) are never touched. Deletion runs within about an hour after
+   * expires_at. Must be at least one hour and at most 3650 days in the
+   * future; otherwise the request is rejected with `invalid_argument`, error
+   * code `parameter_out_of_range` on expires_at. Applies whatever else is
+   * set on the video, source_pinned included. Change or clear it later with
+   * UpdateVideo. Unset: the video is kept until you delete it.
+   *
+   * @generated from field: optional google.protobuf.Timestamp expires_at = 24;
+   */
+  expiresAt?: Timestamp;
+
   constructor(data?: PartialMessage<CreateMultipartUploadRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2715,6 +2896,8 @@ export class CreateMultipartUploadRequest extends Message<CreateMultipartUploadR
     { no: 20, name: "auto_translations", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 21, name: "cue_style", kind: "message", T: CueStyle, opt: true },
     { no: 22, name: "free_trial", kind: "message", T: FreeTrialOptions, opt: true },
+    { no: 23, name: "processing", kind: "enum", T: proto3.getEnumType(UploadProcessing) },
+    { no: 24, name: "expires_at", kind: "message", T: Timestamp, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateMultipartUploadRequest {
@@ -2970,7 +3153,9 @@ export class CompleteMultipartUploadRequest extends Message<CompleteMultipartUpl
  */
 export class CompleteMultipartUploadResponse extends Message<CompleteMultipartUploadResponse> {
   /**
-   * The video (status transitions to "processing").
+   * The video: status "processing" (or "error", when its transcode could not
+   * be started), or "uploaded" when the upload was created with processing
+   * "none".
    *
    * @generated from field: transcodely.v1.Video video = 1;
    */
@@ -3417,6 +3602,25 @@ export class UpdateVideoRequest extends Message<UpdateVideoRequest> {
    */
   guidePage?: GuidePageSetting;
 
+  /**
+   * Delete the whole video (its files in Transcodely storage; see
+   * Video.expires_at) at this time, replacing
+   * any expiry it had. Same limits as on create: at least one hour and at
+   * most 3650 days in the future, else `invalid_argument`, error code
+   * `parameter_out_of_range`. Unset leaves the expiry as it is.
+   *
+   * @generated from field: optional google.protobuf.Timestamp expires_at = 10;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * Set to true to remove the video's expiry, so it is kept until you delete
+   * it. Mutually exclusive with expires_at.
+   *
+   * @generated from field: optional bool clear_expires_at = 11;
+   */
+  clearExpiresAt?: boolean;
+
   constructor(data?: PartialMessage<UpdateVideoRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3433,6 +3637,8 @@ export class UpdateVideoRequest extends Message<UpdateVideoRequest> {
     { no: 6, name: "clear_tags", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 7, name: "source_pinned", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
     { no: 9, name: "guide_page", kind: "enum", T: proto3.getEnumType(GuidePageSetting), opt: true },
+    { no: 10, name: "expires_at", kind: "message", T: Timestamp, opt: true },
+    { no: 11, name: "clear_expires_at", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UpdateVideoRequest {

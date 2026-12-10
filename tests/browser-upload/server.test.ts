@@ -421,6 +421,16 @@ describe("createUploadHandler", () => {
       expect(client.videos.get).toHaveBeenCalledWith("vid_1");
     });
 
+    it("succeeds for an upload made with processing none (the video is uploaded)", async () => {
+      const client = fakeClient();
+      const h = handler(client);
+      const { ticket } = await create(h);
+      client.videos.completeMultipartUpload.mockRejectedValueOnce(gone());
+      client.videos.get.mockResolvedValueOnce({ id: "vid_1", status: "uploaded" });
+      const r = await call(h, { action: "complete", ticket, parts });
+      expect(r).toEqual({ status: 200, body: { video_id: "vid_1", status: "uploaded" } });
+    });
+
     it("passes the API error through when the client has no get()", async () => {
       const { get: _get, ...videos } = fakeClient().videos;
       const client = { videos };

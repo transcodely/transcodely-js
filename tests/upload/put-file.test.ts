@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Transcodely } from "../../src/client.js";
 import { UploadAbortedError, UploadError } from "../../src/errors.js";
+import { UploadProcessing } from "../../src/index.js";
 import {
   DEFAULT_PART_SIZE,
   MIN_PART_SIZE,
@@ -318,6 +319,37 @@ describe("putFile — multipart", () => {
 
     const create = server!.calls.find((c2) => c2.method === "CreateMultipartUpload")!.body;
     expect(create.source_pinned).toBe(true);
+  });
+
+  it("forwards processing and expiresAt to CreateUpload as lowercase processing and expires_at", async () => {
+    const c = await client();
+    const { path } = await fixture("clip.mp4", 1024 * 64);
+
+    await c.uploads.putFile(path, {
+      appId: "app_k1l2m3n4o5",
+      processing: UploadProcessing.NONE,
+      expiresAt: new Date("2027-01-01T00:00:00Z"),
+    });
+
+    const create = server!.calls.find((c2) => c2.method === "CreateUpload")!.body;
+    expect(create.processing).toBe("none");
+    expect(create.expires_at).toBe("2027-01-01T00:00:00Z");
+  });
+
+  it("forwards processing and expiresAt to CreateMultipartUpload", async () => {
+    const c = await client();
+    const { path } = await fixture("big.mp4", PART * 2 + 1);
+
+    await c.uploads.putFile(path, {
+      appId: "app_k1l2m3n4o5",
+      partSize: PART,
+      processing: UploadProcessing.NONE,
+      expiresAt: new Date("2027-01-01T00:00:00Z"),
+    });
+
+    const create = server!.calls.find((c2) => c2.method === "CreateMultipartUpload")!.body;
+    expect(create.processing).toBe("none");
+    expect(create.expires_at).toBe("2027-01-01T00:00:00Z");
   });
 
   it("uploads exactly `concurrency` parts at once — no more, and no fewer", async () => {

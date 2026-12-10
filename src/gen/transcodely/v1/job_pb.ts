@@ -3752,6 +3752,130 @@ export class GetJobResponse extends Message<GetJobResponse> {
 }
 
 /**
+ * Request for a download link to one output file of a job.
+ *
+ * @generated from message transcodely.v1.GetOutputDownloadUrlRequest
+ */
+export class GetOutputDownloadUrlRequest extends Message<GetOutputDownloadUrlRequest> {
+  /**
+   * ID of the job.
+   *
+   * @generated from field: string job_id = 1;
+   */
+  jobId = "";
+
+  /**
+   * ID of the output to download (JobOutput.id).
+   *
+   * @generated from field: string output_id = 2;
+   */
+  outputId = "";
+
+  constructor(data?: PartialMessage<GetOutputDownloadUrlRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetOutputDownloadUrlRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "job_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "output_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetOutputDownloadUrlRequest {
+    return new GetOutputDownloadUrlRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetOutputDownloadUrlRequest {
+    return new GetOutputDownloadUrlRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetOutputDownloadUrlRequest {
+    return new GetOutputDownloadUrlRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetOutputDownloadUrlRequest | PlainMessage<GetOutputDownloadUrlRequest> | undefined, b: GetOutputDownloadUrlRequest | PlainMessage<GetOutputDownloadUrlRequest> | undefined): boolean {
+    return proto3.util.equals(GetOutputDownloadUrlRequest, a, b);
+  }
+}
+
+/**
+ * A download link to one output file of a job.
+ *
+ * @generated from message transcodely.v1.GetOutputDownloadUrlResponse
+ */
+export class GetOutputDownloadUrlResponse extends Message<GetOutputDownloadUrlResponse> {
+  /**
+   * Signed HTTPS link that downloads the file. A bearer link: anyone holding
+   * it can download the file until expires_at.
+   *
+   * @generated from field: string download_url = 1;
+   */
+  downloadUrl = "";
+
+  /**
+   * When download_url stops working. Ask again for a fresh link.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * Size of the file in bytes, when known.
+   *
+   * @generated from field: optional int64 size_bytes = 3;
+   */
+  sizeBytes?: bigint;
+
+  /**
+   * MIME type the file is served with (e.g. "video/mp4").
+   *
+   * @generated from field: string content_type = 4;
+   */
+  contentType = "";
+
+  /**
+   * Name the browser saves the file under: the stored file's own name, with
+   * any characters that are unsafe in a file name removed.
+   *
+   * @generated from field: string filename = 5;
+   */
+  filename = "";
+
+  constructor(data?: PartialMessage<GetOutputDownloadUrlResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetOutputDownloadUrlResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "download_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "expires_at", kind: "message", T: Timestamp },
+    { no: 3, name: "size_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */, opt: true },
+    { no: 4, name: "content_type", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "filename", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetOutputDownloadUrlResponse {
+    return new GetOutputDownloadUrlResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetOutputDownloadUrlResponse {
+    return new GetOutputDownloadUrlResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetOutputDownloadUrlResponse {
+    return new GetOutputDownloadUrlResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetOutputDownloadUrlResponse | PlainMessage<GetOutputDownloadUrlResponse> | undefined, b: GetOutputDownloadUrlResponse | PlainMessage<GetOutputDownloadUrlResponse> | undefined): boolean {
+    return proto3.util.equals(GetOutputDownloadUrlResponse, a, b);
+  }
+}
+
+/**
  * Request to list jobs.
  *
  * Filters combine with AND: a job is returned only if it satisfies every filter

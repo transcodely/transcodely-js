@@ -11,9 +11,9 @@
  * targeting the browser never pulls it in.
  */
 
-import type { PartialMessage } from "@bufbuild/protobuf";
+import { Timestamp, type PartialMessage } from "@bufbuild/protobuf";
 
-import type { HighlightsConfig, UploadPart, Video } from "./gen/transcodely/v1/video_pb.js";
+import type { HighlightsConfig, UploadPart, UploadProcessing, Video } from "./gen/transcodely/v1/video_pb.js";
 import { IdempotentReplayError, UploadAbortedError, UploadAlreadyCreatedError, UploadError } from "./errors.js";
 
 /** Smallest part S3 accepts, except for the final part (5 MiB). */
@@ -114,6 +114,25 @@ export interface PutFileOptions {
    * "Retained source videos". Omit or `false`: the source is temporary and free.
    */
   sourcePinned?: boolean;
+  /**
+   * What happens when the upload completes. Omit (or `UploadProcessing.AUTO`)
+   * to encode the video for playback. `UploadProcessing.NONE` stores the file
+   * and encodes nothing: the returned video is in status "uploaded" and is
+   * used as the input of jobs you create (`jobs.create` with `inputVideoId`).
+   * NONE cannot be combined with `preset`, `hoverPreviews`, `autoCaptions`,
+   * `autoInsights` or `highlights`, and needs a `video/*` or `audio/*`
+   * content type (or `application/octet-stream`). The stored source is
+   * deleted after the platform's default source retention (currently at most
+   * 7 days) unless `sourcePinned` is set, which is billed as retained storage.
+   */
+  processing?: UploadProcessing;
+  /**
+   * Delete the whole video at, or within about an hour after, this time: its source, renditions and every file
+   * jobs wrote for it in Transcodely storage, as `videos.delete` would. Files
+   * written to your own storage are never touched. Between one hour and 3650
+   * days ahead. Change or clear it later with `videos.update`.
+   */
+  expiresAt?: Date | Timestamp;
 
   /** Bytes per part. Clamped up to 5 MiB, and raised further if 10,000 parts would not cover the file. */
   partSize?: number;
@@ -645,6 +664,8 @@ export interface UploadRpcClient {
     autoInsights?: boolean;
     highlights?: PartialMessage<HighlightsConfig>;
     sourcePinned?: boolean;
+    processing?: UploadProcessing;
+    expiresAt?: Timestamp;
   }): Promise<{ video?: Video; uploadUrl: string }>;
   completeUpload(req: { id: string }): Promise<{ video?: Video }>;
   createMultipartUpload(req: {
@@ -664,6 +685,8 @@ export interface UploadRpcClient {
     autoInsights?: boolean;
     highlights?: PartialMessage<HighlightsConfig>;
     sourcePinned?: boolean;
+    processing?: UploadProcessing;
+    expiresAt?: Timestamp;
   }): Promise<{ video?: Video; uploadId: string; parts: UploadPart[] }>;
   getUploadPartUrls(req: {
     id: string;
@@ -749,6 +772,10 @@ export class UploadEngine {
       ...(opts.autoInsights !== undefined ? { autoInsights: opts.autoInsights } : {}),
       ...(opts.highlights !== undefined ? { highlights: opts.highlights } : {}),
       ...(opts.sourcePinned !== undefined ? { sourcePinned: opts.sourcePinned } : {}),
+      ...(opts.processing !== undefined ? { processing: opts.processing } : {}),
+      ...(opts.expiresAt !== undefined
+        ? { expiresAt: opts.expiresAt instanceof Date ? Timestamp.fromDate(opts.expiresAt) : opts.expiresAt }
+        : {}),
     };
 
     return totalParts === 1

@@ -35,7 +35,9 @@ export const VideoService = {
     },
     /**
      * Signal that a client-side upload has completed.
-     * Triggers processing (probe + transcode) for the uploaded file.
+     * Triggers processing (probe + transcode) for the uploaded file, unless
+     * the upload was created with processing "none": the video is then
+     * "uploaded" and nothing is encoded.
      *
      * @generated from rpc transcodely.v1.VideoService.CompleteUpload
      */
@@ -88,7 +90,8 @@ export const VideoService = {
     },
     /**
      * Complete a multipart upload by providing ETags from all uploaded parts.
-     * Assembles the parts in S3, then triggers processing (probe + transcode).
+     * Assembles the parts in S3, then triggers processing (probe + transcode),
+     * unless the upload was created with processing "none" (see CompleteUpload).
      *
      * @generated from rpc transcodely.v1.VideoService.CompleteMultipartUpload
      */
