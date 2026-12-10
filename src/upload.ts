@@ -121,11 +121,13 @@ export interface PutFileOptions {
    * used as the input of jobs you create (`jobs.create` with `inputVideoId`).
    * NONE cannot be combined with `preset`, `hoverPreviews`, `autoCaptions`,
    * `autoInsights` or `highlights`, and needs a `video/*` or `audio/*`
-   * content type (or `application/octet-stream`).
+   * content type (or `application/octet-stream`). The stored source is
+   * deleted after the platform's default source retention (currently at most
+   * 7 days) unless `sourcePinned` is set, which is billed as retained storage.
    */
   processing?: UploadProcessing;
   /**
-   * Delete the whole video at this time: its source, renditions and every file
+   * Delete the whole video at, or within about an hour after, this time: its source, renditions and every file
    * jobs wrote for it in Transcodely storage, as `videos.delete` would. Files
    * written to your own storage are never touched. Between one hour and 3650
    * days ahead. Change or clear it later with `videos.update`.

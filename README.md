@@ -435,7 +435,10 @@ video settles in status `"uploaded"`, is not playable, and is used as the input
 of jobs you create yourself (`inputVideoId`). The options that shape the
 automatic encode (`preset`, `autoCaptions`, `highlights`, ...) are refused
 alongside it, and the content type must be `video/*`, `audio/*` or
-`application/octet-stream`.
+`application/octet-stream`. The stored source follows the app's source
+retention, capped at the platform's default (currently 7 days): it is deleted
+after that unless you pin it (`sourcePinned`), and a pinned source is billed as
+a retained source.
 
 ```ts
 import { UploadProcessing } from "@transcodely/sdk";
@@ -446,8 +449,8 @@ const video = await client.uploads.putFile("./talk.mov", { processing: UploadPro
 
 ## Download an output file
 
-`jobs.getOutputDownloadUrl` returns a one-hour link that downloads one completed
-single-file output (mp4, webm, mov, mkv) of a job writing to Transcodely
+`jobs.getOutputDownloadUrl` returns a link, valid for one hour by default, that
+downloads one completed single-file output (mp4, webm, mov, mkv) of a job writing to Transcodely
 storage. It is a bearer link: do not log or share it. A refusal is a
 `PreconditionError` whose `code` is `output_not_completed`,
 `output_not_single_file` (HLS, DASH and adaptive outputs are many files),
@@ -459,7 +462,8 @@ const { downloadUrl, filename, expiresAt } = await client.jobs.getOutputDownload
 
 ## Video expiry
 
-`expiresAt` deletes the whole video at that time (source, renditions and every
+`expiresAt` deletes the whole video at, or within about an hour after, that time
+(source, renditions and every
 file jobs wrote for it in Transcodely storage), exactly as `videos.delete`
 would, including the `video.deleted` webhook. Outputs written to your own
 storage are never touched. It must be between one hour and 3650 days ahead. Set
