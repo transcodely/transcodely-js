@@ -133,6 +133,9 @@ export {
   type ConfirmJobResponse,
   type WatchJobRequest,
   type WatchJobResponse,
+  // One-file output download link: jobs.getOutputDownloadUrl.
+  type GetOutputDownloadUrlRequest,
+  type GetOutputDownloadUrlResponse,
   JobStatus,
   JobPriority,
   JobCostLineType,
@@ -245,6 +248,10 @@ export {
   FreeTrialStatus,
   FreeTrialUnavailableReason,
   GuidePageSetting,
+  // What happens when an upload completes (`processing` on the upload
+  // requests): AUTO encodes for playback, NONE stores the file and the video
+  // settles in status "uploaded".
+  UploadProcessing,
   VideoStatus,
   VideoVisibility,
 } from "./gen/transcodely/v1/video_pb.js";

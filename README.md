@@ -427,6 +427,53 @@ Transcodely storage, or has not finished uploading rejects with
 const { downloadUrl, expiresAt, sizeBytes } = await client.videos.getSourceDownloadUrl(video.id);
 ```
 
+## Upload without processing
+
+An upload is encoded for playback as soon as it completes. Pass
+`processing: UploadProcessing.NONE` to store the file and encode nothing: the
+video settles in status `"uploaded"`, is not playable, and is used as the input
+of jobs you create yourself (`inputVideoId`). The options that shape the
+automatic encode (`preset`, `autoCaptions`, `highlights`, ...) are refused
+alongside it, and the content type must be `video/*`, `audio/*` or
+`application/octet-stream`.
+
+```ts
+import { UploadProcessing } from "@transcodely/sdk";
+
+const video = await client.uploads.putFile("./talk.mov", { processing: UploadProcessing.NONE });
+// video.status === "uploaded"
+```
+
+## Download an output file
+
+`jobs.getOutputDownloadUrl` returns a one-hour link that downloads one completed
+single-file output (mp4, webm, mov, mkv) of a job writing to Transcodely
+storage. It is a bearer link: do not log or share it. A refusal is a
+`PreconditionError` whose `code` is `output_not_completed`,
+`output_not_single_file` (HLS, DASH and adaptive outputs are many files),
+`output_not_managed` (the job writes to your own storage) or `output_deleted`.
+
+```ts
+const { downloadUrl, filename, expiresAt } = await client.jobs.getOutputDownloadUrl(job.id, job.outputs[0].id);
+```
+
+## Video expiry
+
+`expiresAt` deletes the whole video at that time (source, renditions and every
+file jobs wrote for it in Transcodely storage), exactly as `videos.delete`
+would, including the `video.deleted` webhook. Outputs written to your own
+storage are never touched. It must be between one hour and 3650 days ahead. Set
+it on `uploads.putFile`, the upload requests or `videos.createFromUrl`, and
+change or clear it with `videos.update`:
+
+```ts
+const video = await client.uploads.putFile("./talk.mp4", {
+  expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000),
+});
+
+await client.videos.update({ id: video.id, clearExpiresAt: true });
+```
+
 ## Play a video
 
 The hosted player is an iframe on `https://play.transcodely.com/v/<video id>`.
@@ -744,7 +791,7 @@ const client = new Transcodely({ apiKey: process.env.TRANSCODELY_API_KEY! });
 ## Resources
 
 ```ts
-client.jobs            // create / get / list / cancel / confirm / watch
+client.jobs            // create / get / list / cancel / confirm / watch / getOutputDownloadUrl
 client.uploads         // putFile — the whole create / PUT / complete upload, for a path, Blob or stream
 client.videos          // upload RPCs, multipart, createFromUrl, get / list / update / delete / watch / getStats / listTopVideos / getSeoMarkup / generateInsights / generateHighlights / translateCaptions / createPlaybackToken / getViewerProgress / listViewerProgress / deleteViewerData / summarizeViewerProgress / createProgressExport / getProgressExport / getSourceDownloadUrl / getPlaybackSeries
 client.playbackSigningKeys // create / list / rotate / delete
@@ -1214,7 +1261,8 @@ with `JobFailedError` when it ends `failed`, `canceled` or `partial`
 (`err.job` is the job, `err.code` its `errorCode`). A job awaiting
 confirmation keeps waiting until you `confirm` it. `videos.waitUntilReady`
 resolves once the video is `ready` and rejects with `VideoFailedError` when
-it is `error`, `archived` or `deleted` (`err.message` is the video's
+it is `error`, `archived`, `deleted` or `uploaded` (an upload made with
+processing `NONE`, which is never encoded) (`err.message` is the video's
 `errorMessage`, `err.video` the video).
 
 Both follow the Watch stream and fall back to polling `get` every

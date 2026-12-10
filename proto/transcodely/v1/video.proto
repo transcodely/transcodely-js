@@ -19,7 +19,9 @@ service VideoService {
   rpc CreateUpload(CreateUploadRequest) returns (CreateUploadResponse);
 
   // Signal that a client-side upload has completed.
-  // Triggers processing (probe + transcode) for the uploaded file.
+  // Triggers processing (probe + transcode) for the uploaded file, unless
+  // the upload was created with processing "none": the video is then
+  // "uploaded" and nothing is encoded.
   rpc CompleteUpload(CompleteUploadRequest) returns (CompleteUploadResponse);
 
   // Create a hosted video from a publicly-reachable http(s) URL in one call.
@@ -40,7 +42,8 @@ service VideoService {
   rpc GetUploadPartUrls(GetUploadPartUrlsRequest) returns (GetUploadPartUrlsResponse);
 
   // Complete a multipart upload by providing ETags from all uploaded parts.
-  // Assembles the parts in S3, then triggers processing (probe + transcode).
+  // Assembles the parts in S3, then triggers processing (probe + transcode),
+  // unless the upload was created with processing "none" (see CompleteUpload).
   rpc CompleteMultipartUpload(CompleteMultipartUploadRequest) returns (CompleteMultipartUploadResponse);
 
   // Abort a multipart upload, cleaning up S3 parts and deleting the video record.
@@ -441,6 +444,30 @@ enum VideoStatus {
 
   // Video has been deleted (pending cleanup).
   VIDEO_STATUS_DELETED = 6;
+
+  // The upload completed and the source file is stored, but nothing was
+  // encoded: the upload was created with processing "none". The video has
+  // no renditions and is not playable. Use it as a job input
+  // (JobService.Create input_video_id); jobs run on it leave this status
+  // unchanged. Final until the video is deleted.
+  VIDEO_STATUS_UPLOADED = 7;
+}
+
+// What happens when an upload completes (CreateUploadRequest.processing).
+enum UploadProcessing {
+  // Not set: the same as UPLOAD_PROCESSING_AUTO.
+  UPLOAD_PROCESSING_UNSPECIFIED = 0;
+
+  // Encode the video for playback as soon as the upload completes: the
+  // app's default adaptive ladder, or the preset named on the request. The
+  // video moves to "processing", then "ready".
+  UPLOAD_PROCESSING_AUTO = 1;
+
+  // Store the source file and encode nothing. The video moves to "uploaded"
+  // and is used as the input of the jobs you create yourself
+  // (JobService.Create input_video_id). No transcode is run or billed for
+  // the upload itself.
+  UPLOAD_PROCESSING_NONE = 2;
 }
 
 // Video visibility controls who can access the video.
@@ -517,7 +544,12 @@ message Video {
   // or "job" (from a managed transcoding job created via JobService.Create).
   string source = 3;
 
-  // Current lifecycle status.
+  // Current lifecycle status: "uploading" (waiting for the upload to
+  // complete), "processing" (being encoded), "ready" (playable), "uploaded"
+  // (the source is stored and nothing was encoded, see
+  // CreateUploadRequest.processing), "error" (failed, see error_message),
+  // "archived" or "deleted". New statuses may be added, so treat an unknown
+  // one as not playable.
   string status = 4;
 
   // Visibility setting.
@@ -694,7 +726,10 @@ message Video {
   //
   // Whether this video's source file is retained. Source files are deleted
   // when the app's retention window ends (HostingConfig.delete_source_after_days,
-  // 7 days after the video is ready by default); a pinned source is kept until
+  // 7 days after the video is ready by default, or after its upload completed
+  // for a video uploaded with processing "none", whose window is never longer
+  // than the platform's default source retention, currently 7 days); a
+  // pinned source is kept until
   // it is unpinned or the video is deleted. Retained sources are billed as
   // hosted storage at the standard storage rate and appear on the invoice as
   // "Retained source videos". Set via UpdateVideo.
@@ -712,10 +747,12 @@ message Video {
   optional google.protobuf.Timestamp source_deleted_at = 48;
 
   // When the source file will be deleted, server-computed: the scheduled
-  // deletion time once one is set, otherwise ready_at plus the app's retention
-  // window, and never sooner than 72 hours from now. Absent when the source is
-  // pinned, already deleted, or not deleted by retention at all (the video is
-  // not ready, or has no stored source). Read-only.
+  // deletion time once one is set, otherwise ready_at (or, for a video in
+  // status "uploaded", the time its upload completed) plus the app's
+  // retention window, and never sooner than 72 hours from now. Absent when
+  // the source is pinned, already deleted, or not deleted by retention at all
+  // (the video is neither ready nor uploaded, or has no stored source).
+  // Read-only.
   optional google.protobuf.Timestamp source_expires_at = 55;
 
   // Guide page: a hosted, shareable page for this video at
@@ -776,6 +813,14 @@ message Video {
   // Lets webhook consumers and polyglot SDKs identify the resource without
   // out-of-band knowledge of the field name. Server-set; ignored on requests.
   string object = 43;
+
+  // When the whole video is deleted automatically: its source, renditions and
+  // every file jobs wrote for it in Transcodely storage, as VideoService.Delete
+  // would, with the video.deleted webhook. Outputs that jobs wrote to your own
+  // storage are never touched. Deletion runs within about an hour after this
+  // time. Set on create (expires_at) or with UpdateVideo; absent when the
+  // video does not expire.
+  optional google.protobuf.Timestamp expires_at = 63;
 }
 
 // A single encoded rendition of a video.
@@ -1118,6 +1163,41 @@ message CreateUploadRequest {
   // like any other video (never, while the organization has no payment
   // method). Unset: the video is billed normally.
   optional FreeTrialOptions free_trial = 17;
+
+  // What happens when the upload completes. "auto" (the default) encodes the
+  // video for playback: the app's default adaptive ladder, or preset when
+  // given. "none" stores the source file and encodes nothing: the video
+  // settles in status "uploaded", with no renditions and no playback, and
+  // you run your own jobs on it with JobService.Create input_video_id. Its
+  // source file is deleted when its retention window ends, counted from when
+  // the upload completed, with the same warning as any other source: the
+  // app's HostingConfig.delete_source_after_days, but never longer than the
+  // platform's default source retention (currently 7 days; on a deployment
+  // without a default, the app's own setting applies). To keep it longer, pin
+  // it (source_pinned); a retained source is billed as "Retained source
+  // videos".
+  //
+  // "none" encodes nothing, so the options that shape the automatic encode
+  // cannot be combined with it: preset, hover_previews, auto_captions,
+  // auto_insights, auto_translations, cue_style, highlights and free_trial
+  // are rejected alongside it with `invalid_argument`, error code
+  // `parameter_incompatible`. With "none", content_type must also be a
+  // video/* or audio/* type, or application/octet-stream when the type is
+  // unknown; anything else is rejected with `invalid_argument`, error code
+  // `parameter_invalid` on content_type.
+  UploadProcessing processing = 18 [(buf.validate.field).enum.defined_only = true];
+
+  // Delete the whole video at this time: its source file, every rendition
+  // and every file jobs wrote for it in Transcodely storage (JobService.Create
+  // input_video_id), exactly as VideoService.Delete would, including the
+  // video.deleted webhook. Outputs that jobs wrote to your own storage (an
+  // output_origin of yours) are never touched. Deletion runs within about an hour after
+  // expires_at. Must be at least one hour and at most 3650 days in the
+  // future; otherwise the request is rejected with `invalid_argument`, error
+  // code `parameter_out_of_range` on expires_at. Applies whatever else is
+  // set on the video, source_pinned included. Change or clear it later with
+  // UpdateVideo. Unset: the video is kept until you delete it.
+  optional google.protobuf.Timestamp expires_at = 19;
 }
 
 // Response from creating an upload.
@@ -1143,7 +1223,9 @@ message CompleteUploadRequest {
 
 // Response from completing an upload.
 message CompleteUploadResponse {
-  // The video (status transitions to "processing").
+  // The video: status "processing" (or "error", when its transcode could not
+  // be started), or "uploaded" when the upload was created with processing
+  // "none".
   Video video = 1;
 }
 
@@ -1312,6 +1394,18 @@ message CreateFromUrlRequest {
   // like any other video (never, while the organization has no payment
   // method). Unset: the video is billed normally.
   optional FreeTrialOptions free_trial = 15;
+
+  // Delete the whole video at this time: its source file, every rendition
+  // and every file jobs wrote for it in Transcodely storage (JobService.Create
+  // input_video_id), exactly as VideoService.Delete would, including the
+  // video.deleted webhook. Outputs that jobs wrote to your own storage (an
+  // output_origin of yours) are never touched. Deletion runs within about an hour after
+  // expires_at. Must be at least one hour and at most 3650 days in the
+  // future; otherwise the request is rejected with `invalid_argument`, error
+  // code `parameter_out_of_range` on expires_at. Applies whatever else is
+  // set on the video, source_pinned included. Change or clear it later with
+  // UpdateVideo. Unset: the video is kept until you delete it.
+  optional google.protobuf.Timestamp expires_at = 16;
 }
 
 // Response from creating a video from a URL.
@@ -1663,6 +1757,41 @@ message CreateMultipartUploadRequest {
   // like any other video (never, while the organization has no payment
   // method). Unset: the video is billed normally.
   optional FreeTrialOptions free_trial = 22;
+
+  // What happens when the upload completes. "auto" (the default) encodes the
+  // video for playback: the app's default adaptive ladder, or preset when
+  // given. "none" stores the source file and encodes nothing: the video
+  // settles in status "uploaded", with no renditions and no playback, and
+  // you run your own jobs on it with JobService.Create input_video_id. Its
+  // source file is deleted when its retention window ends, counted from when
+  // the upload completed, with the same warning as any other source: the
+  // app's HostingConfig.delete_source_after_days, but never longer than the
+  // platform's default source retention (currently 7 days; on a deployment
+  // without a default, the app's own setting applies). To keep it longer, pin
+  // it (source_pinned); a retained source is billed as "Retained source
+  // videos".
+  //
+  // "none" encodes nothing, so the options that shape the automatic encode
+  // cannot be combined with it: preset, hover_previews, auto_captions,
+  // auto_insights, auto_translations, cue_style, highlights and free_trial
+  // are rejected alongside it with `invalid_argument`, error code
+  // `parameter_incompatible`. With "none", content_type must also be a
+  // video/* or audio/* type, or application/octet-stream when the type is
+  // unknown; anything else is rejected with `invalid_argument`, error code
+  // `parameter_invalid` on content_type.
+  UploadProcessing processing = 23 [(buf.validate.field).enum.defined_only = true];
+
+  // Delete the whole video at this time: its source file, every rendition
+  // and every file jobs wrote for it in Transcodely storage (JobService.Create
+  // input_video_id), exactly as VideoService.Delete would, including the
+  // video.deleted webhook. Outputs that jobs wrote to your own storage (an
+  // output_origin of yours) are never touched. Deletion runs within about an hour after
+  // expires_at. Must be at least one hour and at most 3650 days in the
+  // future; otherwise the request is rejected with `invalid_argument`, error
+  // code `parameter_out_of_range` on expires_at. Applies whatever else is
+  // set on the video, source_pinned included. Change or clear it later with
+  // UpdateVideo. Unset: the video is kept until you delete it.
+  optional google.protobuf.Timestamp expires_at = 24;
 }
 
 // Response from creating a multipart upload.
@@ -1732,7 +1861,9 @@ message CompleteMultipartUploadRequest {
 
 // Response from completing a multipart upload.
 message CompleteMultipartUploadResponse {
-  // The video (status transitions to "processing").
+  // The video: status "processing" (or "error", when its transcode could not
+  // be started), or "uploaded" when the upload was created with processing
+  // "none".
   Video video = 1;
 }
 
@@ -1883,6 +2014,12 @@ message UpdateVideoRequest {
     message: "clear_tags cannot be combined with a non-empty tags list"
     expression: "!has(this.clear_tags) || !this.clear_tags || size(this.tags) == 0"
   };
+  // Setting and clearing the expiry in one request is contradictory.
+  option (buf.validate.message).cel = {
+    id: "update_video.clear_expires_at_excludes_expires_at"
+    message: "clear_expires_at cannot be combined with expires_at"
+    expression: "!has(this.clear_expires_at) || !this.clear_expires_at || !has(this.expires_at)"
+  };
 
   // Video ID.
   string id = 1 [
@@ -1920,6 +2057,17 @@ message UpdateVideoRequest {
   // HostingConfig.guide_pages_enabled again. Unset leaves the video as it is.
   // The page serves only public and unlisted videos regardless.
   optional GuidePageSetting guide_page = 9 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+
+  // Delete the whole video (its files in Transcodely storage; see
+  // Video.expires_at) at this time, replacing
+  // any expiry it had. Same limits as on create: at least one hour and at
+  // most 3650 days in the future, else `invalid_argument`, error code
+  // `parameter_out_of_range`. Unset leaves the expiry as it is.
+  optional google.protobuf.Timestamp expires_at = 10;
+
+  // Set to true to remove the video's expiry, so it is kept until you delete
+  // it. Mutually exclusive with expires_at.
+  optional bool clear_expires_at = 11;
 
   // Field 8 was a boolean guide_page_enabled during development; it never
   // shipped, but stays reserved so no client built against it is misread.

@@ -72,8 +72,11 @@ import { VideoFailedError } from "../errors.js";
 import { verdict, waitFor, type Verdict, type WaitOptions } from "./wait.js";
 import type { CallOptions, Transport } from "../transport/transport.js";
 
-/** Statuses a video does not come back from to `ready`. */
-const VIDEO_FAILED = ["error", "archived", "deleted"];
+/**
+ * Statuses a video does not come back from to `ready`. "uploaded" is final:
+ * an upload with processing NONE is stored and never encoded.
+ */
+const VIDEO_FAILED = ["error", "archived", "deleted", "uploaded"];
 
 /** Page size `videos.list` sends when the caller sets none (the default the other lists use). */
 const DEFAULT_VIDEO_PAGE_SIZE = 20;
@@ -83,7 +86,11 @@ function judgeVideo(video: Video): Verdict<Video> {
   if (!VIDEO_FAILED.includes(video.status)) return undefined;
   return verdict(
     new VideoFailedError({
-      message: video.errorMessage ?? `Video ${video.id} is ${video.status}`,
+      message:
+        video.errorMessage ??
+        (video.status === "uploaded"
+          ? `Video ${video.id} was uploaded with processing none and will not become ready`
+          : `Video ${video.id} is ${video.status}`),
       video,
     }),
   );
@@ -257,7 +264,8 @@ export class Videos {
   /**
    * Resolves with the video once it is `ready` to play. Rejects with
    * `VideoFailedError` (carrying the video; its message is the video's
-   * `errorMessage`) when it is `error`, `archived` or `deleted`, and with
+   * `errorMessage`) when it is `error`, `archived`, `deleted` or `uploaded`
+   * (an upload with processing NONE is never encoded), and with
    * `WaitTimeoutError` after `timeoutMs`. Follows the Watch stream, and polls
    * `get` every `pollIntervalMs` when the stream cannot be used.
    */

@@ -143,7 +143,7 @@ const isInt = (n: unknown, lo: number, hi: number): n is number =>
 const isStr = (s: unknown, max: number): s is string => typeof s === "string" && [...s].length <= max;
 
 /** Video statuses that mean the bytes are in and `complete` already ran. */
-const COMPLETED = ["processing", "ready", "error", "archived"];
+const COMPLETED = ["processing", "ready", "error", "archived", "uploaded"];
 /** Largest request body read; a 10,000-part `complete` is about 700 KB. */
 const MAX_BODY = 1 << 20;
 

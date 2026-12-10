@@ -5,7 +5,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { CancelJobRequest, CancelJobResponse, ConfirmJobRequest, ConfirmJobResponse, CreateJobRequest, CreateJobResponse, GetJobRequest, GetJobResponse, ListJobsRequest, ListJobsResponse, WatchJobRequest, WatchJobResponse } from "./job_pb.js";
+import { CancelJobRequest, CancelJobResponse, ConfirmJobRequest, ConfirmJobResponse, CreateJobRequest, CreateJobResponse, GetJobRequest, GetJobResponse, GetOutputDownloadUrlRequest, GetOutputDownloadUrlResponse, ListJobsRequest, ListJobsResponse, WatchJobRequest, WatchJobResponse } from "./job_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -84,6 +84,36 @@ export const JobService = {
       I: WatchJobRequest,
       O: WatchJobResponse,
       kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * A short-lived link that downloads one completed output file of a job
+     * that writes to Transcodely-managed storage: a browser following it saves
+     * the file (named after the file as it is stored) rather than playing it.
+     *
+     * Only single-file outputs can be downloaded (mp4, webm, mov, mkv); an HLS,
+     * DASH or adaptive output is many files, so it is refused with
+     * failed_precondition, error code `output_not_single_file` (play it through
+     * JobOutput.signed_url instead). Also refused with failed_precondition:
+     * `output_not_completed` while the output has not completed (or failed or
+     * was canceled), `output_not_managed` when the job writes to your own
+     * storage (download it from there), and `output_deleted` when the file is no
+     * longer stored (the video it belongs to was deleted or expired). A job of
+     * another app or organization is not_found (`job_not_found`), as is an
+     * output_id that is not one of this job's outputs (`output_not_found`).
+     * Needs the member role or above in the dashboard; the viewer role is
+     * refused.
+     *
+     * The link is a bearer link: anyone holding it can download the file until
+     * expires_at (one hour by default), so do not log or share it. A new link
+     * is made on every call. The download itself is not billed.
+     *
+     * @generated from rpc transcodely.v1.JobService.GetOutputDownloadUrl
+     */
+    getOutputDownloadUrl: {
+      name: "GetOutputDownloadUrl",
+      I: GetOutputDownloadUrlRequest,
+      O: GetOutputDownloadUrlResponse,
+      kind: MethodKind.Unary,
     },
   }
 } as const;
