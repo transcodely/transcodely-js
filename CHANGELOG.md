@@ -4,6 +4,13 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.32](https://github.com/transcodely/transcodely-js/compare/v0.3.31...v0.3.32) (2026-12-10)
+
+
+### Features
+
+* upload without processing, output download urls and video expiry ([#127](https://github.com/transcodely/transcodely-js/issues/127)) ([811f7dc](https://github.com/transcodely/transcodely-js/commit/811f7dc9cee25e9bf2e3e5ea5ef82ea5904bcf71))
+
 ## [0.3.31](https://github.com/transcodely/transcodely-js/compare/v0.3.30...v0.3.31) (2026-12-08)
 
 
