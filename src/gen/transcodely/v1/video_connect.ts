@@ -39,6 +39,14 @@ export const VideoService = {
      * the upload was created with processing "none": the video is then
      * "uploaded" and nothing is encoded.
      *
+     * Safe to retry: repeating a completion that already succeeded returns the
+     * video as it is now and starts nothing a second time. Refusals carry their
+     * own error-code: upload_not_found (failed_precondition; nothing was PUT to
+     * upload_url, PUT it and call again), upload_verification_failed
+     * (unavailable; storage could not be checked, retry the same call) and
+     * video_not_uploading (failed_precondition; the video failed, was archived,
+     * or was not created by CreateUpload).
+     *
      * @generated from rpc transcodely.v1.VideoService.CompleteUpload
      */
     completeUpload: {
@@ -92,6 +100,9 @@ export const VideoService = {
      * Complete a multipart upload by providing ETags from all uploaded parts.
      * Assembles the parts in S3, then triggers processing (probe + transcode),
      * unless the upload was created with processing "none" (see CompleteUpload).
+     * Repeating a completion that already succeeded returns the video as it is
+     * now; an upload_id that is not open otherwise answers
+     * multipart_upload_not_found.
      *
      * @generated from rpc transcodely.v1.VideoService.CompleteMultipartUpload
      */
