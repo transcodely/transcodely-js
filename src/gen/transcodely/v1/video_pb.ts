@@ -1829,7 +1829,8 @@ export class CompleteUploadResponse extends Message<CompleteUploadResponse> {
   /**
    * The video: status "processing" (or "error", when its transcode could not
    * be started), or "uploaded" when the upload was created with processing
-   * "none".
+   * "none". A repeat of a completion that already succeeded returns the video
+   * as it is now (possibly already "ready").
    *
    * @generated from field: transcodely.v1.Video video = 1;
    */
@@ -3155,7 +3156,8 @@ export class CompleteMultipartUploadResponse extends Message<CompleteMultipartUp
   /**
    * The video: status "processing" (or "error", when its transcode could not
    * be started), or "uploaded" when the upload was created with processing
-   * "none".
+   * "none". A repeat of a completion that already succeeded returns the video
+   * as it is now (possibly already "ready").
    *
    * @generated from field: transcodely.v1.Video video = 1;
    */

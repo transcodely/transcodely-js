@@ -2536,7 +2536,11 @@ export class Job extends Message<Job> {
 
   /**
    * URL of the input video file (direct URL mode).
-   * Set if the job was created with input_url.
+   * Set if the job was created with input_url. Echoed redacted, never as
+   * sent: userinfo is dropped, and a query string, fragment or matrix
+   * parameters are replaced by "?redacted" (a presigned link is a
+   * credential), e.g. "https://b.s3.amazonaws.com/in/x.mp4?redacted". A value
+   * that is not a URL reads "about:redacted". Never send it back as an input.
    *
    * @generated from field: string input_url = 2;
    */
@@ -2657,7 +2661,7 @@ export class Job extends Message<Job> {
   errorMessage?: string;
 
   /**
-   * URL to receive webhook notifications.
+   * URL to receive webhook notifications. Echoed redacted, like input_url.
    *
    * @generated from field: optional string webhook_url = 12;
    */
