@@ -3840,8 +3840,15 @@ export class GetOutputDownloadUrlResponse extends Message<GetOutputDownloadUrlRe
   contentType = "";
 
   /**
-   * Name the browser saves the file under: the stored file's own name, with
-   * any characters that are unsafe in a file name removed.
+   * Name the browser saves the file under. An output stored under the
+   * default managed path is named after its video: the video's title plus
+   * the output's extension (e.g. "Holiday in Rome.mp4"), with a media
+   * extension already on the title dropped ("holiday.mov" becomes
+   * "holiday.mp4"), a "/" or "\" replaced with "-", and the title shortened
+   * so the whole name fits 200 bytes. A video with no usable title is named
+   * by its ID instead ("vid_a1b2c3d4e5f6g7.mp4"). An output whose file name
+   * you chose with your own path template keeps that name. Either way,
+   * characters that are unsafe in a file name are removed.
    *
    * @generated from field: string filename = 5;
    */

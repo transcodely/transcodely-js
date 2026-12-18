@@ -71,8 +71,9 @@ export class WebhookEndpoint extends Message<WebhookEndpoint> {
   status = "";
 
   /**
-   * API version this endpoint receives events for (e.g., "2024-01-01").
-   * Defaults to the app's current API version at creation time.
+   * Webhook payload version this endpoint receives events in (e.g., "2026-05-23").
+   * Set by the server at creation to the platform's current payload version;
+   * it is not the creation date and cannot be chosen.
    *
    * @generated from field: optional string api_version = 7;
    */
@@ -568,7 +569,8 @@ export class CreateWebhookEndpointRequest extends Message<CreateWebhookEndpointR
   enabledEvents: string[] = [];
 
   /**
-   * Optional API version override.
+   * Accepted but not applied: the endpoint is always created on the platform's
+   * current webhook payload version, whatever is sent here.
    *
    * @generated from field: optional string api_version = 5;
    */
