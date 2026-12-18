@@ -101,8 +101,9 @@ message WebhookEndpoint {
   // Wire value is lowercase per project convention.
   string status = 6;
 
-  // API version this endpoint receives events for (e.g., "2024-01-01").
-  // Defaults to the app's current API version at creation time.
+  // Webhook payload version this endpoint receives events in (e.g., "2026-05-23").
+  // Set by the server at creation to the platform's current payload version;
+  // it is not the creation date and cannot be chosen.
   optional string api_version = 7;
 
   // Arbitrary key-value metadata.
@@ -299,7 +300,8 @@ message CreateWebhookEndpointRequest {
     (buf.validate.field).repeated.min_items = 1
   ];
 
-  // Optional API version override.
+  // Accepted but not applied: the endpoint is always created on the platform's
+  // current webhook payload version, whatever is sent here.
   optional string api_version = 5;
 
   // Optional metadata.
