@@ -108,6 +108,7 @@ export {
   type SegmentConfig,
   type ClipConfig,
   type ExecutionTiming,
+  type InputTransfer,
   type OutputReport,
   type OutputReportVideo,
   type OutputReportColor,
