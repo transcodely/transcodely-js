@@ -1111,7 +1111,8 @@ message ExecutionTiming {
 message InputTransfer {
   // Bytes of the source fetched so far. Never decreases during one fetch: if
   // the download has to restart, it holds its value until the new attempt
-  // passes it. Starts again from 0 only if the job moves to another encoder.
+  // passes it. A new fetch, for example after the job is moved to another
+  // encoder, starts over. The first value seen is usually not 0.
   int64 bytes_received = 1;
 
   // Size of the source in bytes, as announced by the server it is fetched

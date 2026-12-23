@@ -2523,7 +2523,8 @@ export class InputTransfer extends Message<InputTransfer> {
   /**
    * Bytes of the source fetched so far. Never decreases during one fetch: if
    * the download has to restart, it holds its value until the new attempt
-   * passes it. Starts again from 0 only if the job moves to another encoder.
+   * passes it. A new fetch, for example after the job is moved to another
+   * encoder, starts over. The first value seen is usually not 0.
    *
    * @generated from field: int64 bytes_received = 1;
    */
