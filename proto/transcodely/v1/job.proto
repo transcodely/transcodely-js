@@ -1107,6 +1107,19 @@ message ExecutionTiming {
   optional string exit_reason = 51;
 }
 
+// How much of a job's source has been fetched so far (see Job.input_transfer).
+message InputTransfer {
+  // Bytes of the source fetched so far. Never decreases during one fetch: if
+  // the download has to restart, it holds its value until the new attempt
+  // passes it. Starts again from 0 only if the job moves to another encoder.
+  int64 bytes_received = 1;
+
+  // Size of the source in bytes, as announced by the server it is fetched
+  // from. Absent when the server does not announce one, in which case no
+  // percentage can be computed.
+  optional int64 total_bytes = 2;
+}
+
 // A transcoding job with multiple outputs.
 message Job {
   // Unique job identifier (e.g., "job_a1b2c3d4e5f6").
@@ -1343,6 +1356,19 @@ message Job {
   // "failed" (webhooks job.insights.ready / job.insights.failed). Signed URLs
   // follow the same rules as SubtitleResult.signed_url. Server-set; read-only.
   repeated TranscriptInsights insights = 39;
+
+  // How much of the source has been fetched, while it is being fetched.
+  // progress does not move during this phase, and status is normally still
+  // "pending" ("processing" when the source could be probed before it was
+  // fetched). Watch pushes it as it advances, every few seconds.
+  //
+  // Present only during the fetch: absent before it starts, once it is over,
+  // and on every finished job. Also absent when there is no fetch to measure,
+  // such as an HLS or DASH source read directly, or a source of which only
+  // the part being encoded is fetched. It may be absent while a delayed_start
+  // job is fetched again after it is confirmed. Its absence therefore does not mean
+  // that a job is stuck. Server-set; read-only.
+  optional InputTransfer input_transfer = 40;
 }
 
 // A single fee line item on a job (see Job.fees), charged once per job per

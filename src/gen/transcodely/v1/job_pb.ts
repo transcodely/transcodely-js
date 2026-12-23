@@ -6,7 +6,7 @@
 // @ts-nocheck
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
-import { Message, proto3, Timestamp } from "@bufbuild/protobuf";
+import { Message, proto3, protoInt64, Timestamp } from "@bufbuild/protobuf";
 import { OutputFormat, PaginationRequest, PaginationResponse, QualityTier, Resolution, VideoCodec } from "./common_pb.js";
 import { H264Options } from "./codec_h264_pb.js";
 import { H265Options } from "./codec_h265_pb.js";
@@ -2515,6 +2515,59 @@ export class ExecutionTiming extends Message<ExecutionTiming> {
 }
 
 /**
+ * How much of a job's source has been fetched so far (see Job.input_transfer).
+ *
+ * @generated from message transcodely.v1.InputTransfer
+ */
+export class InputTransfer extends Message<InputTransfer> {
+  /**
+   * Bytes of the source fetched so far. Never decreases during one fetch: if
+   * the download has to restart, it holds its value until the new attempt
+   * passes it. Starts again from 0 only if the job moves to another encoder.
+   *
+   * @generated from field: int64 bytes_received = 1;
+   */
+  bytesReceived = protoInt64.zero;
+
+  /**
+   * Size of the source in bytes, as announced by the server it is fetched
+   * from. Absent when the server does not announce one, in which case no
+   * percentage can be computed.
+   *
+   * @generated from field: optional int64 total_bytes = 2;
+   */
+  totalBytes?: bigint;
+
+  constructor(data?: PartialMessage<InputTransfer>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.InputTransfer";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "bytes_received", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 2, name: "total_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): InputTransfer {
+    return new InputTransfer().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): InputTransfer {
+    return new InputTransfer().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): InputTransfer {
+    return new InputTransfer().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: InputTransfer | PlainMessage<InputTransfer> | undefined, b: InputTransfer | PlainMessage<InputTransfer> | undefined): boolean {
+    return proto3.util.equals(InputTransfer, a, b);
+  }
+}
+
+/**
  * A transcoding job with multiple outputs.
  *
  * @generated from message transcodely.v1.Job
@@ -2913,6 +2966,23 @@ export class Job extends Message<Job> {
    */
   insights: TranscriptInsights[] = [];
 
+  /**
+   * How much of the source has been fetched, while it is being fetched.
+   * progress does not move during this phase, and status is normally still
+   * "pending" ("processing" when the source could be probed before it was
+   * fetched). Watch pushes it as it advances, every few seconds.
+   *
+   * Present only during the fetch: absent before it starts, once it is over,
+   * and on every finished job. Also absent when there is no fetch to measure,
+   * such as an HLS or DASH source read directly, or a source of which only
+   * the part being encoded is fetched. It may be absent while a delayed_start
+   * job is fetched again after it is confirmed. Its absence therefore does not mean
+   * that a job is stuck. Server-set; read-only.
+   *
+   * @generated from field: optional transcodely.v1.InputTransfer input_transfer = 40;
+   */
+  inputTransfer?: InputTransfer;
+
   constructor(data?: PartialMessage<Job>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2960,6 +3030,7 @@ export class Job extends Message<Job> {
     { no: 37, name: "video_id", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 38, name: "cost_breakdown", kind: "message", T: JobCostBreakdown },
     { no: 39, name: "insights", kind: "message", T: TranscriptInsights, repeated: true },
+    { no: 40, name: "input_transfer", kind: "message", T: InputTransfer, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Job {
