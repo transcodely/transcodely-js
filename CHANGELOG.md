@@ -4,6 +4,20 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.33](https://github.com/transcodely/transcodely-js/compare/v0.3.32...v0.3.33) (2026-12-23)
+
+
+### Features
+
+* source fetch progress on jobs ([#133](https://github.com/transcodely/transcodely-js/issues/133)) ([74e0914](https://github.com/transcodely/transcodely-js/commit/74e091479d5da28f654d59ecdf7a660617ec77b5))
+
+
+### Documentation
+
+* clarify source fetch progress comments ([#134](https://github.com/transcodely/transcodely-js/issues/134)) ([3ea27a2](https://github.com/transcodely/transcodely-js/commit/3ea27a20f96dfca38b658684e4c5dd8f460e43fc))
+* sync proto comments for multipart upload size limit ([#132](https://github.com/transcodely/transcodely-js/issues/132)) ([2b2e747](https://github.com/transcodely/transcodely-js/commit/2b2e747022e5abc909a31103bafaac011a07048e))
+* sync proto comments for output download url and webhook api_version ([#130](https://github.com/transcodely/transcodely-js/issues/130)) ([02f6387](https://github.com/transcodely/transcodely-js/commit/02f63877b69f6fcd69a62cfac5a82a875917123b))
+
 ## [0.3.32](https://github.com/transcodely/transcodely-js/compare/v0.3.31...v0.3.32) (2026-12-10)
 
 
