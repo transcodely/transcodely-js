@@ -22,6 +22,10 @@ export interface MockApiOptions {
   createdStatus?: string;
   /** Sequence of statuses a Watch stream emits, ending the stream after the last. */
   watchStatuses?: string[];
+  /** Drop the first Watch connection after its statuses, and refuse later ones. */
+  cutWatch?: boolean;
+  /** Statuses that successive Gets report, the last one repeating. */
+  getStatuses?: string[];
   /** Answer this method with a Connect error instead of a result. */
   errors?: Record<string, { status: number; code: string; message: string; errorCode?: string }>;
   /** Jobs returned by JobService/List. */
@@ -110,6 +114,8 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
   const puts: { url: string; size: number }[] = [];
   let base = "";
   let importItems = 0;
+  let watches = 0;
+  let gets = 0;
   let importCap: number | undefined;
 
   const server: Server = createServer((req, res) => {
@@ -186,6 +192,12 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
           send({ job: jobJson(created === "processing" ? "pending" : created) });
           return;
         case "Get":
+          if (opts.getStatuses) {
+            const status = opts.getStatuses[Math.min(gets++, opts.getStatuses.length - 1)]!;
+            const isJob = typeof parsed.id === "string" && parsed.id.startsWith("job_");
+            send(isJob ? { job: jobJson(status) } : { video: videoJson(status) });
+            return;
+          }
           // Both services expose Get; the request tells them apart.
           if (typeof parsed.id === "string" && parsed.id.startsWith("job_")) {
             send({ job: jobJson("completed", { progress: 100 }) });
@@ -207,13 +219,22 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
         case "Watch": {
           const statuses = opts.watchStatuses ?? ["ready"];
           const isJob = typeof parsed.id === "string" && parsed.id.startsWith("job_");
-          stream(
-            statuses.map((s) =>
-              isJob
-                ? JSON.stringify({ job: jobJson(s, { progress: s === "completed" ? 100 : 40 }), event: "progress" })
-                : JSON.stringify({ video: videoJson(s), event_type: "status" }),
-            ),
+          const frames = statuses.map((s) =>
+            isJob
+              ? JSON.stringify({ job: jobJson(s, { progress: s === "completed" ? 100 : 40 }), event: "progress" })
+              : JSON.stringify({ video: videoJson(s), event_type: "status" }),
           );
+          if (opts.cutWatch) {
+            if (watches++ > 0) {
+              res.writeHead(501, { "content-type": "application/json" });
+              res.end(JSON.stringify({ code: "unimplemented", message: "no streaming here" }));
+              return;
+            }
+            res.writeHead(200, { "content-type": "application/connect+json" });
+            res.write(Buffer.concat(frames.map((f) => envelope(0, f))), () => setTimeout(() => res.destroy(), 20));
+            return;
+          }
+          stream(frames);
           return;
         }
         default:

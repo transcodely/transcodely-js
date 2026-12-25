@@ -299,19 +299,58 @@ async function finish(
   return final.status === VIDEO_SUCCESS ? EXIT_OK : 1;
 }
 
+/** How often `--wait` asks for the status once the event stream is unusable. */
+const POLL_INTERVAL_MS = 3_000;
+
+/**
+ * Follows a video or job to a final status: the Watch stream first, then
+ * polling if the stream fails or ends early. Losing the stream says nothing
+ * about the encode, and exiting 1 over it would invite a script to submit,
+ * and pay for, the same input again. A refusal the caller must see (a bad key,
+ * a deleted job) comes back from `get` as well.
+ */
+async function follow<T>(steps: {
+  watch: () => AsyncIterable<T | undefined>;
+  get: () => Promise<T>;
+  done: (latest: T) => boolean;
+  describe: (latest: T) => string;
+  out: Out;
+}): Promise<T> {
+  let noted: string | undefined;
+  const settled = (latest: T): boolean => {
+    const text = steps.describe(latest);
+    if (text !== noted) steps.out.note(`  ${text}`);
+    noted = text;
+    return steps.done(latest);
+  };
+  try {
+    for await (const latest of steps.watch()) {
+      if (latest !== undefined && settled(latest)) return latest;
+    }
+  } catch {
+    // Poll instead.
+  }
+  for (;;) {
+    const latest = await steps.get();
+    if (settled(latest)) return latest;
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+}
+
 async function waitForVideo(
   session: Awaited<ReturnType<typeof openSession>>,
   id: string,
   out: Out,
 ): Promise<Video> {
-  let latest: Video | undefined;
-  for await (const event of session.client.videos.watch(id)) {
-    if (!event.video) continue;
-    latest = event.video;
-    out.note(`  ${latest.status}`);
-    if (TERMINAL_VIDEO.has(latest.status)) break;
-  }
-  return latest ?? (await session.client.videos.get(id));
+  return await follow<Video>({
+    watch: async function* () {
+      for await (const event of session.client.videos.watch(id)) yield event.video;
+    },
+    get: () => session.client.videos.get(id),
+    done: (video) => TERMINAL_VIDEO.has(video.status),
+    describe: (video) => video.status,
+    out,
+  });
 }
 
 async function waitForJob(
@@ -319,14 +358,15 @@ async function waitForJob(
   id: string,
   out: Out,
 ): Promise<Job> {
-  let latest: Job | undefined;
-  for await (const event of session.client.jobs.watch(id)) {
-    if (!event.job) continue;
-    latest = event.job;
-    out.note(`  ${jobStatusName(latest.status)} ${String(latest.progress)}%`);
-    if (TERMINAL_JOB.has(latest.status)) break;
-  }
-  return latest ?? (await session.client.jobs.get(id));
+  return await follow<Job>({
+    watch: async function* () {
+      for await (const event of session.client.jobs.watch(id)) yield event.job;
+    },
+    get: () => session.client.jobs.get(id),
+    done: (job) => TERMINAL_JOB.has(job.status),
+    describe: (job) => `${jobStatusName(job.status)} ${String(job.progress)}%`,
+    out,
+  });
 }
 
 export function jobStatusName(status: JobStatus): string {

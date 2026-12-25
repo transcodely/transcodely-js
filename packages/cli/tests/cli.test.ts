@@ -641,6 +641,49 @@ describe("transcodely <url>", () => {
   });
 });
 
+describe("--wait when the event stream is lost", () => {
+  // The encode is still running fine: failing here makes a script that retries
+  // submit, and pay for, the same encode twice.
+  const url = "https://example.com/talk.mp4";
+
+  it("keeps following a video by polling", async () => {
+    const env = await withApi({ watchStatuses: ["processing"], cutWatch: true, getStatuses: ["processing", "ready"] });
+    const res = await cli([url, "--wait", "--json"], { env });
+    expect(res.stderr).toBe("");
+    expect(res.code).toBe(0);
+    expect(JSON.parse(res.stdout).status).toBe("ready");
+    // Followed, never submitted again.
+    expect(api!.calls.filter((c) => c.method === "CreateFromUrl")).toHaveLength(1);
+    expect(api!.calls.filter((c) => c.method === "Get")).toHaveLength(2);
+  }, 30_000);
+
+  it.each([
+    ["completed", 0],
+    ["failed", 1],
+  ])("keeps following a job that ends %s, and exits %i", async (status, code) => {
+    const env = await withApi({ watchStatuses: ["processing"], cutWatch: true, getStatuses: [status] });
+    const res = await cli([url, "--mp4", "--wait", "--json"], { env });
+    expect(res.code).toBe(code);
+    expect(JSON.parse(res.stdout).status).toBe(status);
+    expect(api!.calls.filter((c) => c.method === "Create")).toHaveLength(1);
+  }, 30_000);
+
+  it("polls when the stream ends normally before a final status", async () => {
+    const env = await withApi({ watchStatuses: ["processing"], getStatuses: ["ready"] });
+    const res = await cli([url, "--wait", "--json"], { env });
+    expect(res.code).toBe(0);
+    expect(JSON.parse(res.stdout).status).toBe("ready");
+  });
+
+  it("reports the API's refusal when polling is refused as well", async () => {
+    const refusal = { status: 403, code: "permission_denied", message: "not your video" };
+    const env = await withApi({ errors: { Watch: refusal, Get: refusal } });
+    const res = await cli([url, "--wait", "--json"], { env });
+    expect(res.code).toBe(1);
+    expect(JSON.parse(res.stdout).error.code).toBe("permission_denied");
+  });
+});
+
 describe("transcodely <file>", () => {
   it("uploads the file and reports the video", async () => {
     const env = await withApi();
