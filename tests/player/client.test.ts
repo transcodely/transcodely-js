@@ -303,6 +303,33 @@ describe("Player over a fake iframe", () => {
     await expect(time).resolves.toBe(7);
   });
 
+  it("reports a video that fails on its first load, before it was ever ready", () => {
+    const frame = frameAt("");
+    const p = new Player(asIframe(frame));
+    const errors: unknown[] = [];
+    const onReady = vi.fn();
+    p.on("error", (e) => errors.push(e));
+    p.on("ready", onReady);
+    frame.src = SRC;
+    fromPage(host, frame, fixtures.events.errorLoad);
+    expect(errors).toEqual([{ code: "load_failed" }]);
+    // It still waits for ready, which a retry on the page can bring.
+    ready(host, frame);
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("while a document loads, ignores the error of another video and one that names none", () => {
+    const frame = frameAt();
+    const p = new Player(asIframe(frame));
+    ready(host, frame);
+    const onError = vi.fn();
+    p.on("error", onError);
+    frame.src = "https://play.transcodely.com/v/vid_next";
+    fromPage(host, frame, fixtures.events.errorLoad);
+    fromPage(host, frame, { type: "transcodely:error", code: "load_failed" });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it("destroy removes its listeners and rejects waiting calls", async () => {
     const frame = frameAt();
     const p = new Player(asIframe(frame));

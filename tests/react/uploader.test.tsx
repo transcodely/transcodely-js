@@ -340,6 +340,36 @@ describe("<TranscodelyUploader> server-side limits", () => {
     expect(view.part("error")!.textContent).toBe("This file is 3 GB. The largest file you can upload is 2 GB.");
   });
 
+  it("a file refused for its size once it was all sent offers no Retry", async () => {
+    const backend = fakeBackend({
+      respond: (action) =>
+        action === "complete"
+          ? json(400, { error: { code: "max_upload_size_exceeded", message: "This app only accepts files up to 1 GB." } })
+          : undefined,
+    });
+    const view = await render(uploader(backend));
+    await choose(view, video(1000));
+    await waitFor(() => expect(view.part("error")).not.toBeNull());
+    expect(view.part("error")!.textContent).toBe("This app only accepts files up to 1 GB.");
+    expect(buttons(view)).toEqual([]);
+  });
+
+  it("a video refused after the upload is an error with its reason, not \"Upload complete.\"", async () => {
+    const backend = fakeBackend({
+      respond: (action) =>
+        action === "complete"
+          ? json(422, { error: { code: "video_failed", message: "The monthly spend limit was reached." } })
+          : undefined,
+    });
+    const onSuccess = vi.fn();
+    const view = await render(uploader(backend, { onSuccess }));
+    await choose(view, video(1000));
+    await waitFor(() => expect(view.part("error")).not.toBeNull());
+    expect(view.part("error")!.textContent).toBe("The monthly spend limit was reached.");
+    expect(view.part("status")!.textContent).toBe("Upload failed.");
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
   it("shows the handler's own 415 message", async () => {
     const backend = fakeBackend({
       respond: (action) =>

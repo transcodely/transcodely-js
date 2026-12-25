@@ -78,7 +78,7 @@ function errorText(error: TranscodelyUploadError, m: Messages, maxFileSize: numb
 const useClientLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
 
 /** Errors about the file itself: retrying the same file cannot help. */
-const FINAL = ["file_empty", "file_too_large", "file_type_not_accepted"];
+const FINAL = ["file_empty", "file_too_large", "file_type_not_accepted", "max_upload_size_exceeded"];
 
 const HIDDEN = {
   position: "absolute",

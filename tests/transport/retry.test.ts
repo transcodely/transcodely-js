@@ -11,9 +11,9 @@
  * header for unary calls), or the ErrorDetails code in the body.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RateLimitError } from "../../src/errors.js";
+import { APIConnectionError, RateLimitError } from "../../src/errors.js";
 import { GetIngestRuleResponse, IngestRule } from "../../src/gen/transcodely/v1/ingest_rule_pb.js";
 import { IngestRules } from "../../src/resources/ingest-rules.js";
 import { Transport } from "../../src/transport/transport.js";
@@ -90,5 +90,95 @@ describe("rate limits answered with 429", () => {
     const rule = await client(fetchImpl).get("ing_a1b2c3d4e5f6");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(rule.id).toBe("ing_a1b2c3d4e5f6");
+  });
+});
+
+describe("a connection lost while the answer is being read", () => {
+  /** 200 headers, then a body that fails (or never ends) once, then a full answer. */
+  function cutOnce(kind: "reset" | "stall") {
+    let calls = 0;
+    return vi.fn(async (_url: string, init: RequestInit) => {
+      if (++calls > 1) return new Response(OK_BODY, { status: 200 });
+      const signal = init.signal!;
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode(OK_BODY.slice(0, 5)));
+            signal.addEventListener("abort", () => c.error(signal.reason));
+            if (kind === "reset") setTimeout(() => c.error(new TypeError("terminated")), 1);
+          },
+        }),
+        { status: 200 },
+      );
+    });
+  }
+
+  it("is retried, a write under the same idempotency key", async () => {
+    const fetchImpl = cutOnce("reset");
+    const rule = await client(fetchImpl).delete("ing_a1b2c3d4e5f6");
+    expect(rule.id).toBe("ing_a1b2c3d4e5f6");
+    const keys = fetchImpl.mock.calls.map(([, init]) => new Headers(init.headers).get("idempotency-key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("is an APIConnectionError once the retries run out", async () => {
+    const transport = new Transport({
+      apiKey: "tk_test",
+      baseUrl: "https://example.invalid",
+      fetchImpl: cutOnce("reset") as unknown as typeof fetch,
+      maxRetries: 0,
+    });
+    await expect(new IngestRules(transport).get("ing_a1b2c3d4e5f6")).rejects.toBeInstanceOf(APIConnectionError);
+  });
+
+  it("a body that stalls is cut by the request timeout and retried", async () => {
+    const fetchImpl = cutOnce("stall");
+    const transport = new Transport({
+      apiKey: "tk_test",
+      baseUrl: "https://example.invalid",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      timeoutMs: 200,
+    });
+    await expect(new IngestRules(transport).get("ing_a1b2c3d4e5f6")).resolves.toMatchObject({ id: "ing_a1b2c3d4e5f6" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("the caller's own abort is not retried", async () => {
+    const fetchImpl = cutOnce("stall");
+    const transport = new Transport({
+      apiKey: "tk_test",
+      baseUrl: "https://example.invalid",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(new Error("enough")), 20);
+    const err = await new IngestRules(transport).get("ing_a1b2c3d4e5f6", { signal: ac.signal }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(APIConnectionError);
+    expect((err as Error).message).toBe("enough");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("in a bundle whose minifier renames classes", () => {
+  const classes = [APIConnectionError, RateLimitError];
+  const names = classes.map((c) => c.name);
+  beforeEach(() => classes.forEach((c) => Object.defineProperty(c, "name", { value: "a", configurable: true })));
+  afterEach(() => classes.forEach((c, i) => Object.defineProperty(c, "name", { value: names[i], configurable: true })));
+
+  it("a rate limit is still retried", async () => {
+    const fetchImpl = stub("watch_rate_limited");
+    await client(fetchImpl).get("ing_a1b2c3d4e5f6");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed connection is still retried", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(new Response(OK_BODY, { status: 200 }));
+    await client(fetchImpl).get("ing_a1b2c3d4e5f6");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });

@@ -12,7 +12,11 @@ export interface WatchOptions<T> {
   includeHeartbeats?: boolean;
   /** Predicate identifying a HEARTBEAT event in this stream's event type. */
   isHeartbeat?: (event: T) => boolean;
-  /** Maximum reconnect attempts on transient failures. Default: 5. */
+  /**
+   * Maximum reconnect attempts in a row on transient failures. Default: 5. A
+   * connection that delivers more than its opening snapshot starts the count
+   * again, so a long watch can be cut any number of times.
+   */
   maxReconnects?: number;
   /** Cancel the watch by aborting this signal. */
   signal?: AbortSignal;
@@ -39,8 +43,10 @@ export async function* watch<T>(
       if (opts.signal.aborted) ac.abort(opts.signal.reason);
       else opts.signal.addEventListener("abort", onAbort);
     }
+    let received = 0;
     try {
       for await (const event of factory(ac.signal)) {
+        if (++received > 1) attempt = 0;
         if (!opts.includeHeartbeats && isHeartbeat && isHeartbeat(event)) continue;
         yield event;
       }
