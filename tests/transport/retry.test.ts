@@ -11,7 +11,7 @@
  * header for unary calls), or the ErrorDetails code in the body.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { APIConnectionError, RateLimitError } from "../../src/errors.js";
 import { GetIngestRuleResponse, IngestRule } from "../../src/gen/transcodely/v1/ingest_rule_pb.js";
@@ -158,5 +158,27 @@ describe("a connection lost while the answer is being read", () => {
     expect(err).toBeInstanceOf(APIConnectionError);
     expect((err as Error).message).toBe("enough");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("in a bundle whose minifier renames classes", () => {
+  const classes = [APIConnectionError, RateLimitError];
+  const names = classes.map((c) => c.name);
+  beforeEach(() => classes.forEach((c) => Object.defineProperty(c, "name", { value: "a", configurable: true })));
+  afterEach(() => classes.forEach((c, i) => Object.defineProperty(c, "name", { value: names[i], configurable: true })));
+
+  it("a rate limit is still retried", async () => {
+    const fetchImpl = stub("watch_rate_limited");
+    await client(fetchImpl).get("ing_a1b2c3d4e5f6");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed connection is still retried", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(new Response(OK_BODY, { status: 200 }));
+    await client(fetchImpl).get("ing_a1b2c3d4e5f6");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });

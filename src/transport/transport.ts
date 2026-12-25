@@ -18,7 +18,7 @@
 import type { Message, MessageType } from "@bufbuild/protobuf";
 import { MethodKind } from "@bufbuild/protobuf";
 
-import { TranscodelyError } from "../errors.js";
+import { APIConnectionError, RateLimitError, TranscodelyError } from "../errors.js";
 import { API_VERSION, DEFAULT_BASE_URL } from "../version.js";
 
 import { deserialize, serialize } from "../codec/json.js";
@@ -386,8 +386,8 @@ const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
 
 function isRetryable(err: unknown): boolean {
   if (!(err instanceof TranscodelyError)) return false;
-  if (err.constructor.name === "APIConnectionError") return true;
-  if (err.constructor.name === "RateLimitError") return isRateLimitCode(err.code);
+  if (err instanceof APIConnectionError) return true;
+  if (err instanceof RateLimitError) return isRateLimitCode(err.code);
   if (err.httpStatus !== undefined && err.httpStatus >= 500) return true;
   return false;
 }
