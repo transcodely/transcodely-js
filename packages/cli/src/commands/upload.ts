@@ -32,6 +32,7 @@ import { openSession, type Ctx } from "../context.js";
 import { EXIT_OK, UsageError } from "../errors.js";
 import { META_OPTIONS, meta } from "../meta.js";
 import { fields, formatBytes, printer, wire } from "../output.js";
+import { COMMAND } from "../version.js";
 
 const OPTIONS = {
   "own-bucket": { type: "string" },
@@ -277,7 +278,7 @@ async function createJob(
   }
   out.result(wire(job));
   out.line(describeJob(job));
-  out.line(`  Follow it with: transcodely jobs get ${job.id} --json`);
+  out.line(`  Follow it with: ${COMMAND} jobs get ${job.id} --json`);
   return EXIT_OK;
 }
 
@@ -290,7 +291,7 @@ async function finish(
   if (!flags.wait) {
     out.result(wire(video));
     out.line(describeVideo(video));
-    out.line(`  Follow it with: transcodely videos get ${video.id} --json`);
+    out.line(`  Follow it with: ${COMMAND} videos get ${video.id} --json`);
     return EXIT_OK;
   }
   const final = await waitForVideo(session, video.id, out);

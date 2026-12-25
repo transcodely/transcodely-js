@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { startMockApi, VIDEO_ID, type MockApi } from "../../packages/cli/tests/mock-api.js";
+import { JOB_ID, startMockApi, VIDEO_ID, type MockApi } from "../../packages/cli/tests/mock-api.js";
 // dist/ is built, when missing, by the global setup in tests/package/build.ts.
 import { ROOT, run } from "./build.js";
 
@@ -144,6 +144,19 @@ describe("npx @transcodely/sdk", () => {
     const noKey = await npxSdk(["upload", "https://example.com/talk.mp4"]);
     expect(noKey.code).toBe(2);
     expect(noKey.stderr).toContain("run `npx @transcodely/sdk login`");
+  });
+
+  it.each([
+    [[], `npx @transcodely/sdk videos get ${VIDEO_ID} --json`],
+    [["--mp4"], `npx @transcodely/sdk jobs get ${JOB_ID} --json`],
+  ])("names its own command in the follow-up line (%j)", async (flags, followUp) => {
+    api = await startMockApi();
+    const res = await npxSdk(["upload", "https://example.com/talk.mp4", ...flags], {
+      TRANSCODELY_API_KEY: "ak_test",
+      TRANSCODELY_BASE_URL: api.baseUrl,
+    });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain(`Follow it with: ${followUp}`);
   });
 
   // The docs' quick start, exactly: an exported key and nothing else.
