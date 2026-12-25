@@ -166,6 +166,7 @@ export class Transport {
       const ac = this.linkAbort(opts);
       const started = Date.now();
       let response: Response;
+      let buf: Uint8Array;
       try {
         response = await this.fetchImpl(url, {
           method: "POST",
@@ -173,22 +174,24 @@ export class Transport {
           body: body as unknown as BodyInit,
           signal: ac.signal,
         });
+        const info = this.record(response);
+        this.emit({
+          service: service.typeName,
+          method: method.name,
+          attempt,
+          durationMs: Date.now() - started,
+          status: response.status,
+          requestId: this.lastRequestId,
+          idempotentReplayed: info.idempotentReplayed,
+        });
+        // Still inside the try, with the timeout and the caller's signal
+        // linked: the connection can fail or stall here just as well.
+        buf = new Uint8Array(await response.arrayBuffer());
       } catch (err) {
-        ac.cleanup();
         throw connectionError(err);
+      } finally {
+        ac.cleanup();
       }
-      ac.cleanup();
-      const info = this.record(response);
-      this.emit({
-        service: service.typeName,
-        method: method.name,
-        attempt,
-        durationMs: Date.now() - started,
-        status: response.status,
-        requestId: this.lastRequestId,
-        idempotentReplayed: info.idempotentReplayed,
-      });
-      const buf = new Uint8Array(await response.arrayBuffer());
       if (!response.ok) {
         const text = new TextDecoder().decode(buf);
         let body: unknown = text;
@@ -344,7 +347,7 @@ export class Transport {
         return await fn(attempt);
       } catch (err) {
         lastError = err;
-        if (attempt > max || !isRetryable(err)) {
+        if (attempt > max || opts.signal?.aborted || !isRetryable(err)) {
           if (err instanceof TranscodelyError) {
             this.emit({
               service,
