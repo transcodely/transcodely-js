@@ -67,11 +67,18 @@ export function jobJson(status: string, extra: Record<string, unknown> = {}): Re
 }
 
 export const IMPORT_ID = "imp_a1b2c3d4e5f6";
+/** The id of every import created after the first. */
+export const SECOND_IMPORT_ID = "imp_b2c3d4e5f6g7";
 
-export function importJson(status: string, items: number, maxSpendEur?: number): Record<string, unknown> {
+export function importJson(
+  status: string,
+  items: number,
+  maxSpendEur?: number,
+  { id = IMPORT_ID, skipped = 0 }: { id?: string; skipped?: number } = {},
+): Record<string, unknown> {
   return {
     object: "import",
-    id: IMPORT_ID,
+    id,
     app_id: "app_k1l2m3n4o5",
     status,
     source: { type: "urls" },
@@ -87,7 +94,7 @@ export function importJson(status: string, items: number, maxSpendEur?: number):
       currency: "EUR",
       free_encode_seconds_applied: 0,
     },
-    counts: { pending: items },
+    counts: { pending: items, skipped },
   };
 }
 
@@ -113,10 +120,11 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
   const calls: RpcCall[] = [];
   const puts: { url: string; size: number }[] = [];
   let base = "";
-  let importItems = 0;
+  let importsCreated = 0;
+  const imports = new Map<string, { items: number; skipped: number; cap: number | undefined }>();
+  const heldExternalIds = new Set<string>();
   let watches = 0;
   let gets = 0;
-  let importCap: number | undefined;
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -164,13 +172,27 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
       const created = opts.createdStatus ?? "processing";
 
       // Bulk imports: the import grows with each AddItems, and its quote counts
-      // every item sent so far.
+      // every pending item. An item whose external_id an earlier item holds is
+      // skipped, and an import with nothing pending cannot be started.
       if (service === "transcodely.v1.ImportService") {
-        if (method === "Create") importItems = 0;
-        importItems += Array.isArray(parsed.items) ? parsed.items.length : 0;
-        if (method === "Create") importCap = parsed.max_spend_eur;
-        if (method === "Start" && parsed.max_spend_eur !== undefined) importCap = parsed.max_spend_eur;
-        send({ import: importJson(method === "Start" ? "running" : "draft", importItems, importCap) });
+        const id: string = method === "Create" ? (importsCreated++ === 0 ? IMPORT_ID : SECOND_IMPORT_ID) : parsed.id;
+        const imp = imports.get(id) ?? { items: 0, skipped: 0, cap: undefined };
+        imports.set(id, imp);
+        for (const item of (parsed.items ?? []) as { external_id?: string }[]) {
+          if (item.external_id && heldExternalIds.has(item.external_id)) {
+            imp.skipped++;
+            continue;
+          }
+          if (item.external_id) heldExternalIds.add(item.external_id);
+          imp.items++;
+        }
+        if (parsed.max_spend_eur !== undefined) imp.cap = parsed.max_spend_eur;
+        if (method === "Start" && imp.items === 0) {
+          res.writeHead(400, { "content-type": "application/json", "error-code": "parameter_invalid" });
+          res.end(JSON.stringify({ code: "invalid_argument", message: `Import ${id} has no pending items to import` }));
+          return;
+        }
+        send({ import: importJson(method === "Start" ? "running" : "draft", imp.items, imp.cap, { id, skipped: imp.skipped }) });
         return;
       }
 

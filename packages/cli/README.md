@@ -118,7 +118,10 @@ encode with `--preset`.
 # Create a draft import and print its quote. Nothing is encoded or charged yet.
 transcodely import urls ./library.csv --max-spend 50
 
-# Create it and start it, capped at EUR 50.
+# Start that draft, capped at EUR 50. The first command prints this line.
+transcodely import start imp_a1b2c3d4e5f6 --max-spend 50
+
+# Or create and start in one step, without looking at the quote first.
 transcodely import urls ./library.csv --max-spend 50 --start
 ```
 
@@ -126,8 +129,9 @@ The file is one URL per line, or a CSV whose first row names its columns: `url`,
 and optionally `external_id`, `title`, `description`, `visibility` and
 `duration_seconds`. A column the CLI does not know is refused rather than
 dropped. Give each row an `external_id` to make a re-run safe: a row whose id an
-earlier item still holds (pending, running or succeeded) is skipped. Up to
-10,000 rows per import.
+earlier item still holds (pending, running or succeeded) is skipped. A draft
+holds its rows too, so after a preview use `import start` rather than running
+`import urls --start` on the same file. Up to 10,000 rows per import.
 
 ## Inspect
 

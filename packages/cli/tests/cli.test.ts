@@ -14,6 +14,7 @@ import { SOURCE_TYPE_URLS, parseImportCsv } from "../src/commands/import.js";
 import {
   IMPORT_ID,
   JOB_ID,
+  SECOND_IMPORT_ID,
   VIDEO_ID,
   jobJson,
   startMockApi,
@@ -926,7 +927,8 @@ describe("transcodely import urls", () => {
     expect(res.stdout).toMatch(/est\. encode\s+EUR 1\.25/);
     expect(res.stdout).toMatch(/spend cap\s+EUR 25\.00/);
     expect(res.stdout).toContain("1 items, not in the estimate");
-    expect(res.stdout).toContain("Run with --start");
+    // The step it advises starts this draft; it does not create another import.
+    expect(res.stdout).toContain(`Start it with: transcodely import start ${IMPORT_ID} --max-spend 25`);
   });
 
   it("--start starts it under the same cap", async () => {
@@ -1006,6 +1008,7 @@ describe("transcodely import urls", () => {
     expect(res.stderr).toContain("over its monthly spend limit");
     // The draft it did create is named before the refusal.
     expect(res.stdout).toContain(`Import ${IMPORT_ID} (draft)`);
+    expect(res.stderr).toContain(`transcodely import start ${IMPORT_ID} --max-spend 5`);
   });
 
   it.each([[false], [true]])(
@@ -1026,6 +1029,72 @@ describe("transcodely import urls", () => {
       if (json) expect(JSON.parse(res.stdout).error.code).toBe("import_invalid_state");
     },
   );
+
+  it("a previewed import is started by the command the preview printed", async () => {
+    const env = await withApi();
+    const file = await csv("library.csv", "url,external_id\nhttps://example.com/a.mp4,a-1\n");
+    const preview = await cli(["import", "urls", file, "--max-spend", "12.5"], { env });
+    const next = /Start it with: transcodely (.+)/.exec(preview.stdout)![1]!;
+
+    const res = await cli(next.split(" "), { env });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain(`Started: ${IMPORT_ID} is running.`);
+    const calls = importCalls();
+    expect(calls.map((c) => c.method)).toEqual(["Create", "Start"]);
+    expect(calls[1]!.body).toMatchObject({ id: IMPORT_ID, max_spend_eur: 12.5, app_id: "app_k1l2m3n4o5" });
+  });
+
+  it("import start --json prints the import", async () => {
+    const env = await withApi();
+    const file = await csv("a.csv", "https://example.com/a.mp4\n");
+    await cli(["import", "urls", file, "--max-spend", "5"], { env });
+    const res = await cli(["import", "start", IMPORT_ID, "--max-spend", "5", "--json"], { env });
+    expect(res.code).toBe(0);
+    expect(JSON.parse(res.stdout).import).toMatchObject({ id: IMPORT_ID, status: "running" });
+  });
+
+  it.each([
+    [["import", "start"], "import id"],
+    [["import", "start", "library.csv", "--max-spend", "5"], "imp_"],
+    [["import", "start", IMPORT_ID], "--max-spend"],
+    [["import", "start", IMPORT_ID, "imp_x", "--max-spend", "5"], "one import"],
+  ])("refuses %j before calling the API", async (argv, says) => {
+    const env = await withApi();
+    const res = await cli(argv, { env });
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain(says);
+    expect(api!.calls).toEqual([]);
+  });
+
+  it("says why nothing is left to start when an earlier draft holds every row", async () => {
+    const env = await withApi();
+    const file = await csv(
+      "library.csv",
+      "url,external_id\nhttps://example.com/a.mp4,a-1\nhttps://example.com/b.mp4,b-1\n",
+    );
+    await cli(["import", "urls", file, "--max-spend", "5"], { env });
+    const res = await cli(["import", "urls", file, "--max-spend", "5", "--start"], { env });
+    expect(res.code).toBe(1);
+    expect(res.stdout).toMatch(/skipped\s+2/);
+    expect(res.stderr).toContain("an earlier import already holds every row's external_id");
+    expect(res.stderr).toContain("transcodely import start <import_id> --max-spend 5");
+    // Starting the empty second draft can never work, so it is not suggested.
+    expect(res.stderr).not.toContain(`import start ${SECOND_IMPORT_ID}`);
+  });
+
+  it("names the draft when --start fails in --json mode too", async () => {
+    const env = await withApi({
+      errors: { Start: { status: 500, code: "internal", errorCode: "hosting_provisioning_failed", message: "hosting failed" } },
+    });
+    const file = await csv("a.csv", "https://example.com/a.mp4\n");
+    const res = await cli(["import", "urls", file, "--max-spend", "5", "--start", "--json"], { env });
+    expect(res.code).toBe(1);
+    expect(JSON.parse(res.stdout).error.code).toBe("hosting_provisioning_failed");
+    expect(res.stderr).toContain(`transcodely import start ${IMPORT_ID} --max-spend 5`);
+    // A draft exists, so neither of these would be true.
+    expect(res.stderr).not.toContain("Nothing was created");
+    expect(res.stderr).not.toContain("the same command is safe");
+  });
 
   it("sends an Idempotency-Key on every ImportService write, and none on reads", async () => {
     const seen: Record<string, string | null> = {};

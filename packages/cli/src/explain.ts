@@ -13,7 +13,7 @@ import { COMMAND } from "./version.js";
 
 const HINTS: Record<string, string> = {
   hosting_provisioning_failed:
-    "Nothing was created. Managed hosting is set up on an app's first video, and that setup failed — the same command is safe to run again.",
+    "No video was created. Managed hosting is set up on an app's first video, and that setup failed — trying again is safe.",
   billing_past_due:
     "The organization has an unpaid invoice. Settle it in the dashboard, then run this again.",
   outstanding_balance_exceeded:
