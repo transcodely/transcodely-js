@@ -97,6 +97,10 @@ export interface Upload {
 const STALL = 60_000;
 /** A record counts as gone this long before its ticket expires. */
 const EXPIRY_MARGIN = 600_000;
+/** The handler no longer honours the ticket, or the upload it names is gone. */
+const GONE = ["upload_expired", "ticket_invalid", "multipart_upload_not_found"];
+/** Answers after which the remembered upload cannot go on: the next start is a fresh one. */
+const OVER = [...GONE, "video_failed", "max_upload_size_exceeded"];
 /** Bytes hashed from each end of the file for the fingerprint. */
 const SAMPLE = 65_536;
 const STATUS_CODES: Record<number, string> = {
@@ -409,6 +413,10 @@ export function createUpload(file: File, o: CreateUploadOptions): Upload {
     if (canceled) throw aborted();
     if (failed) throw failed;
 
+    // Paused or offline while the last part was being saved: honour it now,
+    // since `completing` can be neither paused nor resumed.
+    await hold();
+    if (canceled) throw aborted();
     completing = true;
     set((phase = "completing"));
     try {
@@ -453,8 +461,11 @@ export function createUpload(file: File, o: CreateUploadOptions): Upload {
         res = await transfer(key, rec);
       } catch (e) {
         const code = (e as E).code;
-        if (!resumed || canceled || (code !== "upload_expired" && code !== "ticket_invalid")) throw e;
-        // The handler no longer honours the old ticket: start over, once.
+        // An upload unknown only at complete may have gone through already:
+        // sending it all again unasked could make a second video.
+        const unsure = code === "multipart_upload_not_found" && (phase as UploadState) === "completing";
+        if (!resumed || canceled || unsure || !GONE.includes(code)) throw e;
+        // The old upload cannot go on: start over, once.
         await drop(key);
         resumed = false;
         progress = { loaded: 0, total: file.size, percent: 0 };
@@ -471,7 +482,7 @@ export function createUpload(file: File, o: CreateUploadOptions): Upload {
         throw aborted();
       }
       error = e instanceof E ? e : new E("unexpected", `The upload failed unexpectedly: ${String((e as Error)?.message ?? e)}`);
-      if (error.code === "upload_expired" || error.code === "ticket_invalid") await drop(key);
+      if (OVER.includes(error.code)) await drop(key);
       set("error");
       throw error;
     } finally {

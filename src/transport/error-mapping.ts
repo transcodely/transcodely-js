@@ -106,6 +106,46 @@ export function mapHttpError({ status, body, headers }: MapArgs): TranscodelyErr
   return new APIError(opts);
 }
 
+/** The HTTP status the API answers each Connect code with on an ordinary call. */
+const CONNECT_STATUS: Record<string, number> = {
+  canceled: 499,
+  unknown: 500,
+  deadline_exceeded: 504,
+  not_found: 404,
+  already_exists: 409,
+  permission_denied: 403,
+  resource_exhausted: 429,
+  aborted: 409,
+  unimplemented: 501,
+  internal: 500,
+  unavailable: 503,
+  data_loss: 500,
+  unauthenticated: 401,
+};
+
+/**
+ * Map an error found inside a stream. The HTTP status of a stream is 200
+ * whatever happens in it: the error comes in the end-of-stream frame, with the
+ * metadata an ordinary call gets as response headers beside it. Both are put
+ * back where {@link mapHttpError} looks, so the same refusal is the same error
+ * class either way.
+ */
+export function mapStreamError(
+  error: { code?: string },
+  metadata: Record<string, string[]> | undefined,
+  responseHeaders: Headers,
+): TranscodelyError {
+  const headers = new Headers(responseHeaders);
+  for (const [name, values] of Object.entries(metadata ?? {})) {
+    try {
+      headers.set(name, [values].flat().join(", "));
+    } catch {
+      /* not a legal header: nothing here reads it */
+    }
+  }
+  return mapHttpError({ status: CONNECT_STATUS[error.code ?? ""] ?? 400, body: error, headers });
+}
+
 export function connectionError(cause: unknown, message?: string): APIConnectionError {
   const msg =
     message ?? (cause instanceof Error ? cause.message : "network request failed");

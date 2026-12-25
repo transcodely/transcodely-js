@@ -2,21 +2,21 @@
  * Express receiver that verifies an incoming Transcodely webhook, narrows
  * the event by `type`, and acks. Run with `pnpm webhook-receiver`.
  *
- * Required env vars:
- *   TRANSCODELY_API_KEY    — only needed if you also call the API
+ * Verifying needs no API key, so there is no client here.
+ *
+ * Environment variables:
  *   WEBHOOK_SECRET         — the `whsec_…` returned by webhookEndpoints.create
  *   PORT                   — optional, defaults to 4242
  */
 import express from "express";
 
 import {
-  Transcodely,
   WebhookPayloadError,
   WebhookSignatureError,
   WebhookTimestampError,
+  Webhooks,
 } from "@transcodely/sdk";
 
-const client = new Transcodely({ apiKey: process.env.TRANSCODELY_API_KEY ?? "" });
 const secret = process.env.WEBHOOK_SECRET ?? "";
 if (!secret) {
   console.error("WEBHOOK_SECRET is required");
@@ -38,12 +38,12 @@ app.post(
     }
 
     try {
-      const event = client.webhooks.constructEvent(req.body, sigHeader, secret);
+      const event = Webhooks.constructEvent(req.body, sigHeader, secret);
 
       // `isKnownEvent` narrows to the closed union this SDK types precisely,
       // so each `case` below narrows `event.data` to the exact resource —
       // `event.data.id` / `.outputUrl` typecheck with no casts.
-      if (client.webhooks.isKnownEvent(event)) {
+      if (Webhooks.isKnownEvent(event)) {
         switch (event.type) {
           case "job.succeeded":
             console.log(`[${event.id}] job ${event.data.id} finished`);

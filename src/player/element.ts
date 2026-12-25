@@ -169,6 +169,7 @@ function build(Base: typeof HTMLElement): new () => TranscodelyPlayerElement {
           player,
           () => elementSourceOptions(this),
           (src) => this.#setSrc(src),
+          (cause) => this.#fail(cause),
         ),
       );
       this.#load();
@@ -209,11 +210,14 @@ function build(Base: typeof HTMLElement): new () => TranscodelyPlayerElement {
           if (seq === this.#loadSeq) this.#setSrc(src);
         },
         (err: unknown) => {
-          if (seq === this.#loadSeq) {
-            this.dispatchEvent(new CustomEvent("error", { detail: { code: "load_failed", cause: err } }));
-          }
+          if (seq === this.#loadSeq) this.#fail(err);
         },
       );
+    }
+
+    /** The page could not be loaded at all, so the player itself cannot say so. */
+    #fail(cause: unknown): void {
+      this.dispatchEvent(new CustomEvent("error", { detail: { code: "load_failed", cause } }));
     }
 
     #setSrc(src: string): void {

@@ -209,12 +209,14 @@ export class Player {
     const expected = this.#expectedVideoId();
     if (expected !== null && typeof msg.videoId === "string" && msg.videoId !== expected) return;
     if (this.#awaiting) {
-      // Only the new document's ready ends the wait.
+      // A first load that fails never gets to ready: its error, naming this
+      // video, is passed on. Only the new document's ready ends the wait.
       const named = typeof msg.videoId === "string";
       const announces = msg.type === "transcodely:ready" && named;
       const replies = msg.type === "transcodely:state" && msg.ready === true && named && expected !== null;
-      if (!announces && !replies) return;
-      this.#awaiting = false;
+      const failed = msg.type === "transcodely:error" && named && expected !== null;
+      if (!announces && !replies && !failed) return;
+      this.#awaiting = failed;
     }
 
     switch (msg.type) {

@@ -18,13 +18,14 @@
 import type { Message, MessageType } from "@bufbuild/protobuf";
 import { MethodKind } from "@bufbuild/protobuf";
 
-import { TranscodelyError } from "../errors.js";
+import { APIConnectionError, RateLimitError, TranscodelyError } from "../errors.js";
 import { API_VERSION, DEFAULT_BASE_URL } from "../version.js";
 
 import { deserialize, serialize } from "../codec/json.js";
 import {
   connectionError,
   mapHttpError,
+  mapStreamError,
 } from "./error-mapping.js";
 import {
   clientUserAgentJson,
@@ -93,7 +94,11 @@ export interface ResponseInfo {
 }
 
 export interface CallOptions {
-  /** Per-call timeout override (ms). */
+  /**
+   * Per-call timeout override (ms); 0 turns it off. For a stream it bounds the
+   * wait for the first event only: a watch then lasts as long as the API keeps
+   * sending.
+   */
   timeoutMs?: number;
   /** Per-call max retries override. */
   maxRetries?: number;
@@ -161,6 +166,7 @@ export class Transport {
       const ac = this.linkAbort(opts);
       const started = Date.now();
       let response: Response;
+      let buf: Uint8Array;
       try {
         response = await this.fetchImpl(url, {
           method: "POST",
@@ -168,22 +174,24 @@ export class Transport {
           body: body as unknown as BodyInit,
           signal: ac.signal,
         });
+        const info = this.record(response);
+        this.emit({
+          service: service.typeName,
+          method: method.name,
+          attempt,
+          durationMs: Date.now() - started,
+          status: response.status,
+          requestId: this.lastRequestId,
+          idempotentReplayed: info.idempotentReplayed,
+        });
+        // Still inside the try, with the timeout and the caller's signal
+        // linked: the connection can fail or stall here just as well.
+        buf = new Uint8Array(await response.arrayBuffer());
       } catch (err) {
-        ac.cleanup();
         throw connectionError(err);
+      } finally {
+        ac.cleanup();
       }
-      ac.cleanup();
-      const info = this.record(response);
-      this.emit({
-        service: service.typeName,
-        method: method.name,
-        attempt,
-        durationMs: Date.now() - started,
-        status: response.status,
-        requestId: this.lastRequestId,
-        idempotentReplayed: info.idempotentReplayed,
-      });
-      const buf = new Uint8Array(await response.arrayBuffer());
       if (!response.ok) {
         const text = new TextDecoder().decode(buf);
         let body: unknown = text;
@@ -212,58 +220,49 @@ export class Transport {
     const headers = this.buildHeaders(opts, "application/connect+json");
     const body = encodeEnvelope(0, serialize(request, method.I));
     const ac = this.linkAbort(opts);
-    let response: Response;
     try {
-      response = await this.fetchImpl(url, {
-        method: "POST",
-        headers,
-        body: body as unknown as BodyInit,
-        signal: ac.signal,
-      });
-    } catch (err) {
-      ac.cleanup();
-      throw connectionError(err);
-    }
-    this.record(response);
-
-    if (!response.ok) {
-      ac.cleanup();
-      const text = await response.text();
-      let parsed: unknown = text;
+      let response: Response;
+      let failure: string | undefined;
       try {
-        parsed = JSON.parse(text);
-      } catch {
-        /* keep */
+        response = await this.fetchImpl(url, {
+          method: "POST",
+          headers,
+          body: body as unknown as BodyInit,
+          signal: ac.signal,
+        });
+        this.record(response);
+        if (!response.ok) failure = await response.text();
+      } catch (err) {
+        throw connectionError(err);
       }
-      throw mapHttpError({
-        status: response.status,
-        body: parsed,
-        headers: response.headers,
-      });
-    }
-    if (!response.body) {
-      ac.cleanup();
-      throw connectionError(new Error("server returned no body for streaming response"));
-    }
-    try {
-      for await (const frame of readEnvelopes(response.body)) {
+
+      if (failure !== undefined) {
+        let parsed: unknown = failure;
+        try {
+          parsed = JSON.parse(failure);
+        } catch {
+          /* keep */
+        }
+        throw mapHttpError({
+          status: response.status,
+          body: parsed,
+          headers: response.headers,
+        });
+      }
+      if (!response.body) {
+        throw connectionError(new Error("server returned no body for streaming response"));
+      }
+      for await (const frame of readEnvelopes(response.body, ac, opts.signal)) {
         if ((frame.flags & 0x02) !== 0) {
-          // End-stream frame: the payload is a JSON object that may contain `error`.
-          const text = new TextDecoder().decode(frame.data);
-          if (text.length === 0) return;
-          let parsed: { error?: { code?: string; message?: string } } = {};
+          // End-stream frame: the payload is a JSON object that may contain
+          // `error`, and `metadata`, the trailers of the call.
+          let parsed: EndStream = {};
           try {
-            parsed = JSON.parse(text);
+            parsed = (JSON.parse(new TextDecoder().decode(frame.data)) ?? {}) as EndStream;
           } catch {
             /* ignore */
           }
-          if (parsed.error) {
-            throw mapHttpError({
-              status: 400,
-              body: parsed.error,
-              headers: response.headers,
-            });
-          }
+          if (parsed.error) throw mapStreamError(parsed.error, parsed.metadata, response.headers);
           return;
         }
         yield deserialize(frame.data, method.O);
@@ -306,13 +305,15 @@ export class Transport {
     return info;
   }
 
-  private linkAbort(opts: CallOptions): { signal: AbortSignal; cleanup: () => void } {
+  private linkAbort(opts: CallOptions): LinkedAbort {
     const ac = new AbortController();
     const timeout = opts.timeoutMs ?? this.timeoutMs;
     const handles: Array<() => void> = [];
+    let clearTimer = () => {};
     if (timeout > 0) {
       const t = setTimeout(() => ac.abort(new Error(`request timed out after ${timeout}ms`)), timeout);
-      handles.push(() => clearTimeout(t));
+      clearTimer = () => clearTimeout(t);
+      handles.push(clearTimer);
     }
     if (opts.signal) {
       const onAbort = () => ac.abort(opts.signal!.reason);
@@ -320,7 +321,7 @@ export class Transport {
       else opts.signal.addEventListener("abort", onAbort);
       handles.push(() => opts.signal!.removeEventListener("abort", onAbort));
     }
-    return { signal: ac.signal, cleanup: () => handles.forEach((fn) => fn()) };
+    return { signal: ac.signal, timed: timeout > 0, clearTimer, cleanup: () => handles.forEach((fn) => fn()) };
   }
 
   private emit(ev: LogEvent): void {
@@ -346,7 +347,7 @@ export class Transport {
         return await fn(attempt);
       } catch (err) {
         lastError = err;
-        if (attempt > max || !isRetryable(err)) {
+        if (attempt > max || opts.signal?.aborted || !isRetryable(err)) {
           if (err instanceof TranscodelyError) {
             this.emit({
               service,
@@ -385,8 +386,8 @@ const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
 
 function isRetryable(err: unknown): boolean {
   if (!(err instanceof TranscodelyError)) return false;
-  if (err.constructor.name === "APIConnectionError") return true;
-  if (err.constructor.name === "RateLimitError") return isRateLimitCode(err.code);
+  if (err instanceof APIConnectionError) return true;
+  if (err instanceof RateLimitError) return isRateLimitCode(err.code);
   if (err.httpStatus !== undefined && err.httpStatus >= 500) return true;
   return false;
 }
@@ -429,6 +430,28 @@ interface Frame {
   data: Uint8Array;
 }
 
+/** The JSON an end-stream frame carries. */
+interface EndStream {
+  error?: { code?: string; message?: string };
+  metadata?: Record<string, string[]>;
+}
+
+/** A request's abort signal: the caller's own, plus the timeout. */
+interface LinkedAbort {
+  signal: AbortSignal;
+  /** Whether a timeout applies (`timeoutMs` is not 0). */
+  timed: boolean;
+  /** Stops the timeout; the caller's signal stays linked. */
+  clearTimer: () => void;
+  cleanup: () => void;
+}
+
+/**
+ * An open stream that delivers nothing for this long is taken for a dead
+ * connection. The API sends every few seconds, changed or not.
+ */
+const STREAM_SILENCE_MS = 30_000;
+
 function encodeEnvelope(flags: number, payload: Uint8Array): Uint8Array {
   const out = new Uint8Array(5 + payload.length);
   out[0] = flags & 0xff;
@@ -438,13 +461,54 @@ function encodeEnvelope(flags: number, payload: Uint8Array): Uint8Array {
   return out;
 }
 
-async function* readEnvelopes(stream: ReadableStream<Uint8Array>): AsyncIterable<Frame> {
+/**
+ * Splits the body into frames. A connection lost on the way (a failed read, a
+ * long silence, an end without the end-stream frame) is an
+ * `APIConnectionError`, so a watch reconnects; the caller's own abort is
+ * passed on as it is. The request timeout runs until the first bytes arrive.
+ */
+async function* readEnvelopes(
+  stream: ReadableStream<Uint8Array>,
+  ac: LinkedAbort,
+  callerSignal: AbortSignal | undefined,
+): AsyncIterable<Frame> {
   const reader = stream.getReader();
   let buf: Uint8Array = new Uint8Array(0);
+  let started = false;
+  const read = async () => {
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (!started || !ac.timed) return await reader.read();
+      // Only the wait counts, not the time the caller spends on an event.
+      return await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          silence = setTimeout(
+            () => reject(new Error(`stream sent nothing for ${STREAM_SILENCE_MS}ms`)),
+            STREAM_SILENCE_MS,
+          );
+        }),
+      ]);
+    } catch (err) {
+      if (callerSignal?.aborted) throw err;
+      // The answer opened but nothing came: something between here and the API
+      // holds streams back, and connecting again would only wait again.
+      if (!started && ac.signal.aborted) {
+        throw new TranscodelyError({ message: err instanceof Error ? err.message : String(err), cause: err });
+      }
+      throw connectionError(err);
+    } finally {
+      clearTimeout(silence);
+    }
+  };
   try {
     while (true) {
-      const { value, done } = await reader.read();
-      if (value && value.length > 0) buf = concat(buf, value as Uint8Array);
+      const { value, done } = await read();
+      if (value && value.length > 0) {
+        if (!started) ac.clearTimer();
+        started = true;
+        buf = concat(buf, value as Uint8Array);
+      }
       while (buf.length >= 5) {
         const flags = buf[0]!;
         const len = new DataView(buf.buffer as ArrayBuffer, buf.byteOffset + 1, 4).getUint32(0, false);
@@ -454,13 +518,15 @@ async function* readEnvelopes(stream: ReadableStream<Uint8Array>): AsyncIterable
         yield { flags, data };
       }
       if (done) {
-        if (buf.length > 0) {
-          throw connectionError(new Error("stream ended with partial frame"));
-        }
-        return;
+        throw connectionError(
+          new Error(buf.length > 0 ? "stream ended with partial frame" : "stream ended without an end-stream frame"),
+        );
       }
     }
   } finally {
+    // Whoever stops reading is done with the connection: close it. Not
+    // awaited, since a body may take its time to cancel.
+    void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
