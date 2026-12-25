@@ -4,6 +4,14 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.34](https://github.com/transcodely/transcodely-js/compare/v0.3.33...v0.3.34) (2026-12-25)
+
+
+### Bug Fixes
+
+* **cli:** login in a terminal, import start after a preview, and upload flags ([#136](https://github.com/transcodely/transcodely-js/issues/136)) ([2ed8dff](https://github.com/transcodely/transcodely-js/commit/2ed8dff53fdf7484c3e709358000bc43253146b6))
+* keep watch streams open, reconnect, and report typed errors ([#135](https://github.com/transcodely/transcodely-js/issues/135)) ([df91855](https://github.com/transcodely/transcodely-js/commit/df9185588bb6486c34472e11e6fbe0092f0dc7d4))
+
 ## [0.3.33](https://github.com/transcodely/transcodely-js/compare/v0.3.32...v0.3.33) (2026-12-23)
 
 
