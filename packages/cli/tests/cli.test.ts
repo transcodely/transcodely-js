@@ -449,6 +449,52 @@ describe("credentials", () => {
     expect(JSON.parse(await readFile(path, "utf8")).baseUrl).toBe(env.TRANSCODELY_BASE_URL);
   });
 
+  it("a second login keeps nothing of the first but what it was given", async () => {
+    // The key is checked against --base-url, the environment or the default,
+    // never the saved address, and it belongs to one app: a kept address or
+    // app would send the next command somewhere this key was not checked.
+    const env = await withApi();
+    const store = fileStore(join(tmp, "config.json"));
+    await store.write({ apiKey: "ak_old", appId: "app_old0000000", baseUrl: "https://old.example.invalid" });
+    const res = await cli(["login", "--api-key", "ak_new"], {
+      env: { TRANSCODELY_BASE_URL: env.TRANSCODELY_BASE_URL },
+      store,
+    });
+    expect(res.code).toBe(0);
+    expect(await store.read()).toEqual({ apiKey: "ak_new" });
+    expect(res.stderr).toContain("app_old0000000");
+    expect(res.stderr).toContain("https://old.example.invalid");
+  });
+
+  it("a second login saves the app and address given with it, and reports them", async () => {
+    const env = await withApi();
+    const store = fileStore(join(tmp, "config.json"));
+    await store.write({ apiKey: "ak_old", appId: "app_old0000000", baseUrl: "https://old.example.invalid" });
+    const res = await cli(
+      ["login", "--api-key", "ak_new", "--app", "app_new0000000", "--base-url", env.TRANSCODELY_BASE_URL!],
+      { store },
+    );
+    expect(res.code).toBe(0);
+    expect(await store.read()).toEqual({
+      apiKey: "ak_new",
+      appId: "app_new0000000",
+      baseUrl: env.TRANSCODELY_BASE_URL,
+    });
+    expect(res.stderr).toBe("");
+  });
+
+  it("a second login without --app reports no app in --json", async () => {
+    const env = await withApi();
+    const store = fileStore(join(tmp, "config.json"));
+    await store.write({ apiKey: "ak_old", appId: "app_old0000000" });
+    const res = await cli(["login", "--api-key", "ak_new", "--json"], {
+      env: { TRANSCODELY_BASE_URL: env.TRANSCODELY_BASE_URL },
+      store,
+    });
+    expect(JSON.parse(res.stdout).app_id).toBeNull();
+    expect(res.stderr).toBe("");
+  });
+
   it("logout clears the store", async () => {
     const store = fileStore(join(tmp, "config.json"));
     await store.write({ apiKey: "ak_saved" });
