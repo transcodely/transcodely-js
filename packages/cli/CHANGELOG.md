@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/transcodely/transcodely-js/compare/cli-v0.1.2...cli-v0.1.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **cli:** login in a terminal, import start after a preview, and upload flags ([#136](https://github.com/transcodely/transcodely-js/issues/136)) ([2ed8dff](https://github.com/transcodely/transcodely-js/commit/2ed8dff53fdf7484c3e709358000bc43253146b6))
+
 ## [0.1.2](https://github.com/transcodely/transcodely-js/compare/cli-v0.1.1...cli-v0.1.2) (2026-11-29)
 
 
