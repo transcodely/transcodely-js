@@ -51,7 +51,7 @@ export function acceptsFile(file: { name: string; type: string }, accept?: strin
  * Every failure the uploader reports. `code` is one of the uploader's own
  * (`file_empty`, `file_too_large`, `file_type_not_accepted`, `forbidden`,
  * `unauthenticated`, `network`, `storage_error`, `upload_expired`,
- * `ticket_invalid`, `bad_response`, `aborted`) or the wire code your upload
+ * `ticket_invalid`, `video_failed`, `bad_response`, `aborted`) or the wire code your upload
  * endpoint or the Transcodely API returned. `message` is written to be shown
  * to the person uploading.
  */

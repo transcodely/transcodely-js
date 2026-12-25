@@ -521,6 +521,101 @@ describe("createUpload", () => {
     expect(backend.putParts()).toEqual([1, 2, 2, 3]);
   });
 
+  it.each(["video_failed", "max_upload_size_exceeded", "multipart_upload_not_found"])(
+    "%s on complete fails the upload and forgets it: the session is over",
+    async (code) => {
+      const { store, live } = trackedStore();
+      const backend = fakeBackend({ endpointError: { status: 422, code, message: "Refused.", actions: ["complete"] } });
+      const upload = createUpload(makeFile(8), setup(backend, { store }).options);
+      await expect(upload.start()).rejects.toMatchObject({ code, message: "Refused.", retryable: false });
+      expect(upload.state).toBe("error");
+      expect(live.size).toBe(0);
+    },
+  );
+
+  it("a remembered upload whose video was deleted starts over", async () => {
+    const store = memoryStore();
+    const first = fakeBackend({ failures: { 2: [400] } });
+    await expect(createUpload(makeFile(12), setup(first, { store, concurrency: 1 }).options).start()).rejects.toThrow();
+
+    let gone = false;
+    const second = fakeBackend();
+    const result = await createUpload(makeFile(12), {
+      ...setup(second, { store, concurrency: 1 }).options,
+      fetch: async (input, init) => {
+        if (!gone && String(init?.body).includes('"sign_parts"')) {
+          gone = true;
+          return Response.json({ error: { code: "multipart_upload_not_found", message: "gone" } }, { status: 404 });
+        }
+        return second.fetch(input, init);
+      },
+    }).start();
+    expect(gone).toBe(true);
+    expect(result).toMatchObject({ videoId: "vid_1", resumed: false });
+    expect(second.putParts().sort()).toEqual([1, 2, 3]);
+  });
+
+  it("a remembered upload unknown at complete is not sent again on its own: it may have gone through", async () => {
+    const { store, live } = trackedStore();
+    const down = fakeBackend({ endpointError: { status: 400, code: "internal_error", message: "x", actions: ["complete"] } });
+    await expect(createUpload(makeFile(8), setup(down, { store }).options).start()).rejects.toThrow();
+    expect(live.size).toBe(1);
+
+    const second = fakeBackend({
+      endpointError: { status: 404, code: "multipart_upload_not_found", message: "gone", actions: ["complete"] },
+    });
+    await expect(createUpload(makeFile(8), setup(second, { store }).options).start()).rejects.toMatchObject({
+      code: "multipart_upload_not_found",
+    });
+    expect(second.actions()).toEqual(["complete"]);
+    // Choosing the file again is a fresh start, not the same error.
+    expect(live.size).toBe(0);
+  });
+
+  it("pausing while the last part is being saved holds complete back until resume", async () => {
+    const inner = memoryStore();
+    const backend = fakeBackend();
+    const store: UploadStore = {
+      get: (k) => inner.get(k),
+      set: async (k, r) => {
+        await inner.set(k, r);
+        if (Object.keys(r.parts).length === 2) upload.pause();
+      },
+      delete: (k) => inner.delete(k),
+    };
+    const { options, states } = setup(backend, { store, concurrency: 1 });
+    const upload = createUpload(makeFile(8), options);
+    const done = upload.start();
+    await until(() => upload.state === "paused", "paused");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(upload.state).toBe("paused");
+    expect(backend.actions()).not.toContain("complete");
+    upload.resume();
+    await expect(done).resolves.toMatchObject({ videoId: "vid_1" });
+    expect(states).toEqual(["preparing", "uploading", "paused", "uploading", "completing", "success"]);
+  });
+
+  it("cancel works while paused with every part stored", async () => {
+    const inner = memoryStore();
+    const backend = fakeBackend();
+    const store: UploadStore = {
+      get: (k) => inner.get(k),
+      set: async (k, r) => {
+        await inner.set(k, r);
+        if (Object.keys(r.parts).length === 2) upload.pause();
+      },
+      delete: (k) => inner.delete(k),
+    };
+    const upload = createUpload(makeFile(8), setup(backend, { store, concurrency: 1 }).options);
+    const done = upload.start().catch((e: unknown) => e);
+    await until(() => upload.state === "paused", "paused");
+    await new Promise((r) => setTimeout(r, 20));
+    await upload.cancel();
+    expect(await done).toMatchObject({ code: "aborted" });
+    expect(upload.state).toBe("canceled");
+    expect(backend.actions()).toEqual(["create", "abort"]);
+  });
+
   it("a missing ETag names the CORS setting to fix", async () => {
     const backend = fakeBackend({ omitEtag: true });
     const upload = createUpload(makeFile(4), setup(backend).options);

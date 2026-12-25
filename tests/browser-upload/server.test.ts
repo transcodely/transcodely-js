@@ -12,6 +12,12 @@ import { createUploadHandler, type AuthorizeResult, type UploadHandlerOptions } 
 const SECRET = "s".repeat(32);
 const MiB = 1024 * 1024;
 
+interface FakeVideo {
+  id: string;
+  status: string;
+  errorMessage?: string;
+}
+
 function fakeClient() {
   let n = 0;
   const parts = (id: string, nums: number[]) => nums.map((p) => ({ partNumber: p, uploadUrl: `https://storage.test/${id}/${String(p)}` }));
@@ -30,9 +36,9 @@ function fakeClient() {
       parts: parts(req.id, req.partNumbers),
       urlsExpireAt: exp,
     })),
-    completeMultipartUpload: vi.fn(async (req: { id: string }) => ({ video: { id: req.id, status: "processing" } })),
+    completeMultipartUpload: vi.fn(async (req: { id: string }): Promise<{ video: FakeVideo }> => ({ video: { id: req.id, status: "processing" } })),
     abortMultipartUpload: vi.fn(async () => ({})),
-    get: vi.fn(async (id: string) => ({ id, status: "uploading" })),
+    get: vi.fn(async (id: string): Promise<FakeVideo> => ({ id, status: "uploading" })),
   };
   return { videos };
 }
@@ -451,6 +457,53 @@ describe("createUploadHandler", () => {
       client.videos.completeMultipartUpload.mockRejectedValueOnce(gone());
       client.videos.get.mockRejectedValueOnce(new Error("down"));
       expect((await call(h, { action: "complete", ticket, parts })).status).toBe(404);
+    });
+  });
+
+  describe("complete when the video failed", () => {
+    const parts = [1, 2, 3].map((n) => ({ part_number: n, etag: "e" }));
+    const reason = "The monthly spend limit was reached.";
+
+    it("a refusal the API answers as a failed video is an error with the video's reason", async () => {
+      const client = fakeClient();
+      const h = handler(client);
+      const { ticket } = await create(h);
+      client.videos.completeMultipartUpload.mockResolvedValueOnce({ video: { id: "vid_1", status: "error", errorMessage: reason } });
+      const r = await call(h, { action: "complete", ticket, parts });
+      expect(r).toEqual({ status: 422, body: { error: { code: "video_failed", message: reason } } });
+    });
+
+    it("says something when the video carries no reason", async () => {
+      const client = fakeClient();
+      const h = handler(client);
+      const { ticket } = await create(h);
+      client.videos.completeMultipartUpload.mockResolvedValueOnce({ video: { id: "vid_1", status: "error" } });
+      const r = await call(h, { action: "complete", ticket, parts });
+      expect(r).toEqual({ status: 422, body: { error: { code: "video_failed", message: "The video could not be processed." } } });
+    });
+
+    it("the API's own refusal passes through, though it left the video in error", async () => {
+      const client = fakeClient();
+      const h = handler(client);
+      const { ticket } = await create(h);
+      client.videos.completeMultipartUpload.mockRejectedValueOnce(
+        new InvalidRequestError({ message: "This app only accepts files up to 1 GB.", code: "max_upload_size_exceeded", httpStatus: 400 }),
+      );
+      client.videos.get.mockResolvedValueOnce({ id: "vid_1", status: "error", errorMessage: "The file is too large." });
+      const r = await call(h, { action: "complete", ticket, parts });
+      expect(r).toEqual({ status: 400, body: { error: { code: "max_upload_size_exceeded", message: "This app only accepts files up to 1 GB." } } });
+    });
+
+    it("a retry after the failed answer was lost reports the stored reason, not a missing upload", async () => {
+      const client = fakeClient();
+      const h = handler(client);
+      const { ticket } = await create(h);
+      client.videos.completeMultipartUpload.mockRejectedValueOnce(
+        new NotFoundError({ message: "multipart upload not found", code: "multipart_upload_not_found", httpStatus: 404 }),
+      );
+      client.videos.get.mockResolvedValueOnce({ id: "vid_1", status: "error", errorMessage: reason });
+      const r = await call(h, { action: "complete", ticket, parts });
+      expect(r).toEqual({ status: 422, body: { error: { code: "video_failed", message: reason } } });
     });
   });
 

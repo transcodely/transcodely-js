@@ -71,6 +71,14 @@ interface PartUrls {
   urlsExpireAt?: Timestamp;
 }
 
+/** What the handler reads of a video once its bytes are in. */
+export interface UploadedVideo {
+  id: string;
+  status: string;
+  /** Why a video in `error` failed; shown to the person uploading. */
+  errorMessage?: string;
+}
+
 /** The four VideoService calls the handler drives; a `Transcodely` client fits. */
 export interface UploadHandlerClient {
   videos: {
@@ -82,15 +90,16 @@ export interface UploadHandlerClient {
       id: string;
       uploadId: string;
       parts: { partNumber: number; etag: string }[];
-    }): Promise<{ video?: { id: string; status: string } }>;
+    }): Promise<{ video?: UploadedVideo }>;
     abortMultipartUpload(req: { id: string; uploadId: string }): Promise<unknown>;
     /**
      * Optional; a `Transcodely` client has it. Used to tell a lost `complete`
      * answer from a real failure: when a retried complete fails but the video
-     * is already past `uploading`, the handler answers success. Without it, a
-     * failed complete passes the API's error through, as before.
+     * is already past `uploading`, the handler answers success (or, for a video
+     * in `error`, that failure). Without it, a failed complete passes the API's
+     * error through, as before.
      */
-    get?(id: string): Promise<{ id: string; status: string }>;
+    get?(id: string): Promise<UploadedVideo>;
   };
 }
 
@@ -142,8 +151,8 @@ const isInt = (n: unknown, lo: number, hi: number): n is number =>
   Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi;
 const isStr = (s: unknown, max: number): s is string => typeof s === "string" && [...s].length <= max;
 
-/** Video statuses that mean the bytes are in and `complete` already ran. */
-const COMPLETED = ["processing", "ready", "error", "archived", "uploaded"];
+/** Video statuses that mean the bytes are in and `complete` already ran. `error` is judged apart. */
+const COMPLETED = ["processing", "ready", "archived", "uploaded"];
 /** Largest request body read; a 10,000-part `complete` is about 700 KB. */
 const MAX_BODY = 1 << 20;
 
@@ -350,7 +359,7 @@ export function createUploadHandler(opts: UploadHandlerOptions): (request: Reque
       ) {
         throw invalid(`\`parts\` must list each of the ${String(t.tp)} parts exactly once, with its ETag.`);
       }
-      let video: { id: string; status: string } | undefined;
+      let video: UploadedVideo | undefined;
       try {
         video = (
           await v.completeMultipartUpload({
@@ -364,8 +373,16 @@ export function createUploadHandler(opts: UploadHandlerOptions): (request: Reque
         // A retry after a lost answer: the first complete went through, and
         // the API no longer knows this upload id. The video says it is done.
         const got = await v.get?.(t.vid).catch(() => undefined);
-        if (!got || !COMPLETED.includes(got.status)) throw e;
+        // A video in `error` is the first complete's failure when the upload id
+        // is unknown by now; any other API error is this call's own refusal.
+        const lost = got?.status === "error" && (apiError(e)?.status ?? 404) === 404;
+        if (!got || !(lost || COMPLETED.includes(got.status))) throw e;
         video = got;
+      }
+      // The API answers a refused encode (a spend limit, say) as a normal
+      // response carrying the failed video.
+      if (video?.status === "error") {
+        throw new Refusal(422, "video_failed", video.errorMessage || "The video could not be processed.");
       }
       return { video_id: video?.id || t.vid, status: video?.status ?? "" };
     }
