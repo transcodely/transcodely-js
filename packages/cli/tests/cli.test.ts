@@ -579,6 +579,28 @@ describe("transcodely <url>", () => {
     expect(res.stderr).toContain("ori_");
   });
 
+  it.each(
+    [["--preset", "pst_x9y8z7w6v5"], ["--title", "Talk"], ["--visibility", "private"]].flatMap(([flag, value]) =>
+      [["--hls"], ["--mp4"], ["--own-bucket", "ori_a1b2c3d4e5f6"]].map((shape) => [flag!, value!, shape] as const),
+    ),
+  )("refuses %s %s with %j instead of dropping it", async (flag, value, shape) => {
+    const env = await withApi();
+    const res = await cli(["https://example.com/talk.mp4", ...shape, flag, value], { env });
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain(flag);
+    expect(res.stderr).toContain(shape[0]!);
+    expect(api!.calls).toEqual([]);
+  });
+
+  it("refuses an empty --own-bucket instead of hosting the video", async () => {
+    // `--own-bucket "$ORIGIN"` with the variable unset.
+    const env = await withApi();
+    const res = await cli(["https://example.com/talk.mp4", "--own-bucket", ""], { env });
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("ori_");
+    expect(api!.calls).toEqual([]);
+  });
+
   // Each of these streams keeps emitting AFTER the terminal status. A CLI that
   // does not actually stop on the terminal status reports the trailing frame
   // instead, which is what makes these tests bite.

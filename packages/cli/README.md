@@ -100,8 +100,8 @@ transcodely https://example.com/talk.mp4 --mp4
 | `--own-bucket ori_…` | Write outputs to your own storage origin instead of managed delivery. URL inputs only. |
 | `--hls` | Produce an HLS ladder: 1080p / 720p / 480p, H.264. |
 | `--mp4` | Produce one 1080p H.264 MP4. |
-| `--preset pst_…` | Encode with a preset, by id or slug. |
-| `--title`, `--visibility` | Metadata for the hosted video. `public`, `unlisted` or `private`. |
+| `--preset pst_…` | Encode with a preset, by id or slug. Not with `--hls`, `--mp4` or `--own-bucket`. |
+| `--title`, `--visibility` | Metadata for the hosted video. Visibility is `public`, `unlisted` or `private`. Not with `--hls`, `--mp4` or `--own-bucket`. |
 | `--wait` | Stay attached until the job or video reaches a final state. |
 | `--part-size`, `--concurrency` | Upload tuning. Defaults: 25 MiB parts, 4 at a time. |
 

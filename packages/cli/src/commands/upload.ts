@@ -115,7 +115,8 @@ export async function uploadCommand(ctx: Ctx, argv: string[]): Promise<number> {
         "storage-origin schemes go through an origin and a job, not this command.",
     );
   }
-  const wantsJob = Boolean(flags["own-bucket"] ?? flags.hls ?? flags.mp4);
+  // An empty --own-bucket (an unset shell variable) still asks for one.
+  const wantsJob = flags["own-bucket"] !== undefined || Boolean(flags.hls) || Boolean(flags.mp4);
 
   if (!isUrl && wantsJob) {
     throw new UsageError(
@@ -124,13 +125,40 @@ export async function uploadCommand(ctx: Ctx, argv: string[]): Promise<number> {
     );
   }
 
-  if (isUrl && wantsJob) return await createJob(ctx, session, flags, target, out);
+  if (isUrl && wantsJob) {
+    refuseHostedFlags(flags);
+    return await createJob(ctx, session, flags, target, out);
+  }
   if (isUrl) return await ingestUrl(session, flags, target, out);
   return await uploadFile(ctx, session, flags, target, out);
 }
 
 type Flags = { [K in keyof typeof OPTIONS]?: string | boolean } & Record<string, unknown>;
 type Out = ReturnType<typeof printer>;
+
+/**
+ * --preset, --title and --visibility describe a hosted video made by
+ * CreateFromUrl or an upload. A job made for --hls, --mp4 or --own-bucket has
+ * a fixed ladder and takes no title or visibility, so each combination is
+ * refused: dropping the flag would encode, or publish, something the caller
+ * did not ask for.
+ */
+function refuseHostedFlags(flags: Flags): void {
+  const shape = flags["own-bucket"] !== undefined ? "--own-bucket" : flags.hls ? "--hls" : "--mp4";
+  if (flags.preset !== undefined) {
+    throw new UsageError(
+      `--preset cannot be combined with ${shape}, which encodes a fixed H.264 output. ` +
+        `Drop ${shape} to host the video encoded with the preset.`,
+    );
+  }
+  for (const flag of ["title", "visibility"] as const) {
+    if (flags[flag] !== undefined) {
+      throw new UsageError(
+        `--${flag} cannot be combined with ${shape}: it applies only to a video hosted without --hls, --mp4 or --own-bucket`,
+      );
+    }
+  }
+}
 
 async function uploadFile(
   ctx: Ctx,

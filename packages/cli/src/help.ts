@@ -36,6 +36,8 @@ ENCODE AND HOST
   --preset <pst_…>       encode with a preset, by id or slug
   --title <text>         title for the hosted video
   --visibility <v>       public, unlisted or private
+                         (--preset, --title and --visibility cannot be combined
+                         with --own-bucket, --hls or --mp4)
   --wait                 stay attached until the job reaches a final state
   --part-size <bytes>    upload part size (default 25 MiB, minimum 5 MiB)
   --concurrency <n>      parts uploaded at once (default 4)
