@@ -134,6 +134,48 @@ describe("<transcodely-player>", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("a token that expired before the first load is fetched again", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ token: `ptk_${++n}` })));
+    const { frame, iframe } = await mount({ "video-id": "vid_a", "token-url": "/api/token" });
+    fromPage(frame, { ...fixtures.events.errorExpired, videoId: "vid_a" });
+    await settle();
+    expect(iframe.src).toBe("https://play.transcodely.com/v/vid_a?token=ptk_2");
+  });
+
+  it("after a change of video, a refresh does not start at the previous video's position", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ token: `ptk_${++n}` })));
+    const { el, frame, iframe } = await mount({ "video-id": "vid_a", "token-url": "/api/token" });
+    fromPage(frame, { ...fixtures.events.ready, videoId: "vid_a" });
+    fromPage(frame, { ...fixtures.events.progress, videoId: "vid_a", seconds: 61.4 });
+    el.setAttribute("video-id", "vid_b");
+    // Still vid_a's page: its position is not vid_b's, though vid_b was asked for.
+    fromPage(frame, { ...fixtures.events.progress, videoId: "vid_a", seconds: 62 });
+    await settle();
+    expect(iframe.src).toBe("https://play.transcodely.com/v/vid_b?token=ptk_2");
+    fromPage(frame, { ...fixtures.events.ready, videoId: "vid_b" });
+    fromPage(frame, { ...fixtures.events.errorExpired, videoId: "vid_b" });
+    await settle();
+    expect(iframe.src).toBe("https://play.transcodely.com/v/vid_b?token=ptk_3");
+  });
+
+  it("reports a refresh whose token fetch failed, and tries again on the next expiry", async () => {
+    const answers = [Response.json({ token: "ptk_1" }), new Response("", { status: 503 }), Response.json({ token: "ptk_2" })];
+    vi.stubGlobal("fetch", vi.fn(async () => answers.shift()!));
+    const { el, frame, iframe } = await mount({ "video-id": "vid_a", "token-url": "/api/token" });
+    fromPage(frame, { ...fixtures.events.ready, videoId: "vid_a" });
+    const errors: { code: string; cause?: unknown }[] = [];
+    el.addEventListener("error", (e) => errors.push(e.detail));
+    fromPage(frame, { ...fixtures.events.errorExpired, videoId: "vid_a" });
+    await settle();
+    expect(errors.map((e) => e.code)).toEqual(["expired", "load_failed"]);
+    expect(String(errors[1]!.cause)).toMatch(/503/);
+    fromPage(frame, { ...fixtures.events.errorExpired, videoId: "vid_a" });
+    await settle();
+    expect(iframe.src).toBe("https://play.transcodely.com/v/vid_a?token=ptk_2");
+  });
+
   it("does not reload on expiry when it has no way to get a token", async () => {
     const { frame, iframe } = await mount({ "video-id": "vid_a", token: "ptk_static" });
     fromPage(frame, { ...fixtures.events.errorExpired, videoId: "vid_a" });

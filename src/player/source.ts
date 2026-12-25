@@ -55,6 +55,9 @@ export async function resolvePlayerSrc(options: PlayerSourceOptions, signal?: Ab
   return playerUrl({ ...options, ...(token !== undefined && { token }) });
 }
 
+/** A player URL without its options: the video's own page. */
+const pageOf = (src: string): string => src.split(/[?#]/)[0]!;
+
 /**
  * Keeps an iframe playing past its token: when the player reports `expired`
  * and the source can mint another token, loads the player again with a fresh
@@ -69,10 +72,15 @@ export function refreshOnExpiry(
   onError?: (err: unknown) => void,
 ): () => void {
   let seconds = 0;
+  /** The page `seconds` was reached on: another video's position is not this one's. */
+  let page = "";
   let armed = true;
   let stopped = false;
   const track = ({ seconds: s }: { seconds: number }) => {
-    if (s > 0) seconds = s;
+    if (s > 0) {
+      seconds = s;
+      page = pageOf(player.element.src);
+    }
   };
   const offs = [
     player.on("timeupdate", track),
@@ -84,9 +92,13 @@ export function refreshOnExpiry(
       const current = options();
       if (code !== "expired" || !armed || !canRefreshToken(current)) return;
       armed = false;
-      resolvePlayerSrc({ ...current, start: seconds > 0 ? seconds : current.start }).then(
-        (src) => stopped || load(src),
-        (err: unknown) => stopped || onError?.(err),
+      resolvePlayerSrc(current).then(
+        (src) => stopped || load(seconds > 0 && pageOf(src) === page ? playerUrl({ src, start: seconds }) : src),
+        (err: unknown) => {
+          // Nothing was loaded: the next expiry may ask again.
+          armed = true;
+          if (!stopped) onError?.(err);
+        },
       );
     }),
   ];
