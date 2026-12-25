@@ -14,6 +14,7 @@ import { SOURCE_TYPE_URLS, parseImportCsv } from "../src/commands/import.js";
 import {
   IMPORT_ID,
   JOB_ID,
+  SECOND_IMPORT_ID,
   VIDEO_ID,
   jobJson,
   startMockApi,
@@ -449,6 +450,52 @@ describe("credentials", () => {
     expect(JSON.parse(await readFile(path, "utf8")).baseUrl).toBe(env.TRANSCODELY_BASE_URL);
   });
 
+  it("a second login keeps nothing of the first but what it was given", async () => {
+    // The key is checked against --base-url, the environment or the default,
+    // never the saved address, and it belongs to one app: a kept address or
+    // app would send the next command somewhere this key was not checked.
+    const env = await withApi();
+    const store = fileStore(join(tmp, "config.json"));
+    await store.write({ apiKey: "ak_old", appId: "app_old0000000", baseUrl: "https://old.example.invalid" });
+    const res = await cli(["login", "--api-key", "ak_new"], {
+      env: { TRANSCODELY_BASE_URL: env.TRANSCODELY_BASE_URL },
+      store,
+    });
+    expect(res.code).toBe(0);
+    expect(await store.read()).toEqual({ apiKey: "ak_new" });
+    expect(res.stderr).toContain("app_old0000000");
+    expect(res.stderr).toContain("https://old.example.invalid");
+  });
+
+  it("a second login saves the app and address given with it, and reports them", async () => {
+    const env = await withApi();
+    const store = fileStore(join(tmp, "config.json"));
+    await store.write({ apiKey: "ak_old", appId: "app_old0000000", baseUrl: "https://old.example.invalid" });
+    const res = await cli(
+      ["login", "--api-key", "ak_new", "--app", "app_new0000000", "--base-url", env.TRANSCODELY_BASE_URL!],
+      { store },
+    );
+    expect(res.code).toBe(0);
+    expect(await store.read()).toEqual({
+      apiKey: "ak_new",
+      appId: "app_new0000000",
+      baseUrl: env.TRANSCODELY_BASE_URL,
+    });
+    expect(res.stderr).toBe("");
+  });
+
+  it("a second login without --app reports no app in --json", async () => {
+    const env = await withApi();
+    const store = fileStore(join(tmp, "config.json"));
+    await store.write({ apiKey: "ak_old", appId: "app_old0000000" });
+    const res = await cli(["login", "--api-key", "ak_new", "--json"], {
+      env: { TRANSCODELY_BASE_URL: env.TRANSCODELY_BASE_URL },
+      store,
+    });
+    expect(JSON.parse(res.stdout).app_id).toBeNull();
+    expect(res.stderr).toBe("");
+  });
+
   it("logout clears the store", async () => {
     const store = fileStore(join(tmp, "config.json"));
     await store.write({ apiKey: "ak_saved" });
@@ -533,6 +580,28 @@ describe("transcodely <url>", () => {
     expect(res.stderr).toContain("ori_");
   });
 
+  it.each(
+    [["--preset", "pst_x9y8z7w6v5"], ["--title", "Talk"], ["--visibility", "private"]].flatMap(([flag, value]) =>
+      [["--hls"], ["--mp4"], ["--own-bucket", "ori_a1b2c3d4e5f6"]].map((shape) => [flag!, value!, shape] as const),
+    ),
+  )("refuses %s %s with %j instead of dropping it", async (flag, value, shape) => {
+    const env = await withApi();
+    const res = await cli(["https://example.com/talk.mp4", ...shape, flag, value], { env });
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain(flag);
+    expect(res.stderr).toContain(shape[0]!);
+    expect(api!.calls).toEqual([]);
+  });
+
+  it("refuses an empty --own-bucket instead of hosting the video", async () => {
+    // `--own-bucket "$ORIGIN"` with the variable unset.
+    const env = await withApi();
+    const res = await cli(["https://example.com/talk.mp4", "--own-bucket", ""], { env });
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("ori_");
+    expect(api!.calls).toEqual([]);
+  });
+
   // Each of these streams keeps emitting AFTER the terminal status. A CLI that
   // does not actually stop on the terminal status reports the trailing frame
   // instead, which is what makes these tests bite.
@@ -570,6 +639,49 @@ describe("transcodely <url>", () => {
     const res = await cli(["https://example.com/talk.mp4", "--mp4", "--wait", "--json"], { env });
     expect(res.code).toBe(code);
     expect(JSON.parse(res.stdout).status).toBe(status);
+  });
+});
+
+describe("--wait when the event stream is lost", () => {
+  // The encode is still running fine: failing here makes a script that retries
+  // submit, and pay for, the same encode twice.
+  const url = "https://example.com/talk.mp4";
+
+  it("keeps following a video by polling", async () => {
+    const env = await withApi({ watchStatuses: ["processing"], cutWatch: true, getStatuses: ["processing", "ready"] });
+    const res = await cli([url, "--wait", "--json"], { env });
+    expect(res.stderr).toBe("");
+    expect(res.code).toBe(0);
+    expect(JSON.parse(res.stdout).status).toBe("ready");
+    // Followed, never submitted again.
+    expect(api!.calls.filter((c) => c.method === "CreateFromUrl")).toHaveLength(1);
+    expect(api!.calls.filter((c) => c.method === "Get")).toHaveLength(2);
+  }, 30_000);
+
+  it.each([
+    ["completed", 0],
+    ["failed", 1],
+  ])("keeps following a job that ends %s, and exits %i", async (status, code) => {
+    const env = await withApi({ watchStatuses: ["processing"], cutWatch: true, getStatuses: [status] });
+    const res = await cli([url, "--mp4", "--wait", "--json"], { env });
+    expect(res.code).toBe(code);
+    expect(JSON.parse(res.stdout).status).toBe(status);
+    expect(api!.calls.filter((c) => c.method === "Create")).toHaveLength(1);
+  }, 30_000);
+
+  it("polls when the stream ends normally before a final status", async () => {
+    const env = await withApi({ watchStatuses: ["processing"], getStatuses: ["ready"] });
+    const res = await cli([url, "--wait", "--json"], { env });
+    expect(res.code).toBe(0);
+    expect(JSON.parse(res.stdout).status).toBe("ready");
+  });
+
+  it("reports the API's refusal when polling is refused as well", async () => {
+    const refusal = { status: 403, code: "permission_denied", message: "not your video" };
+    const env = await withApi({ errors: { Watch: refusal, Get: refusal } });
+    const res = await cli([url, "--wait", "--json"], { env });
+    expect(res.code).toBe(1);
+    expect(JSON.parse(res.stdout).error.code).toBe("permission_denied");
   });
 });
 
@@ -815,7 +927,8 @@ describe("transcodely import urls", () => {
     expect(res.stdout).toMatch(/est\. encode\s+EUR 1\.25/);
     expect(res.stdout).toMatch(/spend cap\s+EUR 25\.00/);
     expect(res.stdout).toContain("1 items, not in the estimate");
-    expect(res.stdout).toContain("Run with --start");
+    // The step it advises starts this draft; it does not create another import.
+    expect(res.stdout).toContain(`Start it with: transcodely import start ${IMPORT_ID} --max-spend 25`);
   });
 
   it("--start starts it under the same cap", async () => {
@@ -895,6 +1008,7 @@ describe("transcodely import urls", () => {
     expect(res.stderr).toContain("over its monthly spend limit");
     // The draft it did create is named before the refusal.
     expect(res.stdout).toContain(`Import ${IMPORT_ID} (draft)`);
+    expect(res.stderr).toContain(`transcodely import start ${IMPORT_ID} --max-spend 5`);
   });
 
   it.each([[false], [true]])(
@@ -915,6 +1029,72 @@ describe("transcodely import urls", () => {
       if (json) expect(JSON.parse(res.stdout).error.code).toBe("import_invalid_state");
     },
   );
+
+  it("a previewed import is started by the command the preview printed", async () => {
+    const env = await withApi();
+    const file = await csv("library.csv", "url,external_id\nhttps://example.com/a.mp4,a-1\n");
+    const preview = await cli(["import", "urls", file, "--max-spend", "12.5"], { env });
+    const next = /Start it with: transcodely (.+)/.exec(preview.stdout)![1]!;
+
+    const res = await cli(next.split(" "), { env });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain(`Started: ${IMPORT_ID} is running.`);
+    const calls = importCalls();
+    expect(calls.map((c) => c.method)).toEqual(["Create", "Start"]);
+    expect(calls[1]!.body).toMatchObject({ id: IMPORT_ID, max_spend_eur: 12.5, app_id: "app_k1l2m3n4o5" });
+  });
+
+  it("import start --json prints the import", async () => {
+    const env = await withApi();
+    const file = await csv("a.csv", "https://example.com/a.mp4\n");
+    await cli(["import", "urls", file, "--max-spend", "5"], { env });
+    const res = await cli(["import", "start", IMPORT_ID, "--max-spend", "5", "--json"], { env });
+    expect(res.code).toBe(0);
+    expect(JSON.parse(res.stdout).import).toMatchObject({ id: IMPORT_ID, status: "running" });
+  });
+
+  it.each([
+    [["import", "start"], "import id"],
+    [["import", "start", "library.csv", "--max-spend", "5"], "imp_"],
+    [["import", "start", IMPORT_ID], "--max-spend"],
+    [["import", "start", IMPORT_ID, "imp_x", "--max-spend", "5"], "one import"],
+  ])("refuses %j before calling the API", async (argv, says) => {
+    const env = await withApi();
+    const res = await cli(argv, { env });
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain(says);
+    expect(api!.calls).toEqual([]);
+  });
+
+  it("says why nothing is left to start when an earlier draft holds every row", async () => {
+    const env = await withApi();
+    const file = await csv(
+      "library.csv",
+      "url,external_id\nhttps://example.com/a.mp4,a-1\nhttps://example.com/b.mp4,b-1\n",
+    );
+    await cli(["import", "urls", file, "--max-spend", "5"], { env });
+    const res = await cli(["import", "urls", file, "--max-spend", "5", "--start"], { env });
+    expect(res.code).toBe(1);
+    expect(res.stdout).toMatch(/skipped\s+2/);
+    expect(res.stderr).toContain("an earlier import already holds every row's external_id");
+    expect(res.stderr).toContain("transcodely import start <import_id> --max-spend 5");
+    // Starting the empty second draft can never work, so it is not suggested.
+    expect(res.stderr).not.toContain(`import start ${SECOND_IMPORT_ID}`);
+  });
+
+  it("names the draft when --start fails in --json mode too", async () => {
+    const env = await withApi({
+      errors: { Start: { status: 500, code: "internal", errorCode: "hosting_provisioning_failed", message: "hosting failed" } },
+    });
+    const file = await csv("a.csv", "https://example.com/a.mp4\n");
+    const res = await cli(["import", "urls", file, "--max-spend", "5", "--start", "--json"], { env });
+    expect(res.code).toBe(1);
+    expect(JSON.parse(res.stdout).error.code).toBe("hosting_provisioning_failed");
+    expect(res.stderr).toContain(`transcodely import start ${IMPORT_ID} --max-spend 5`);
+    // A draft exists, so neither of these would be true.
+    expect(res.stderr).not.toContain("Nothing was created");
+    expect(res.stderr).not.toContain("the same command is safe");
+  });
 
   it("sends an Idempotency-Key on every ImportService write, and none on reads", async () => {
     const seen: Record<string, string | null> = {};

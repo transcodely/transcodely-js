@@ -3,11 +3,13 @@
 Transcode, host and deliver a video from the command line.
 
 ```bash
-npx @transcodely/sdk upload ./talk.mp4
+npx @transcodely/sdk upload ./talk.mp4 --wait
 ```
 
 That single command uploads the file, encodes it into an adaptive ladder, hosts
-it, and hands back a playable link. There is no project to set up and no bucket
+it, and prints a playable link once the video is ready. Without `--wait` it
+returns as soon as the upload is done and prints the video's id and status, with
+no link yet. There is no project to set up and no bucket
 to configure first: an app that has never hosted anything is provisioned by that
 first call, which is why it takes a few seconds longer than the ones after it.
 If that provisioning fails you get `hosting_provisioning_failed`, nothing is
@@ -22,7 +24,7 @@ The CLI ships inside
 runs without installing anything:
 
 ```bash
-npx @transcodely/sdk upload ./talk.mp4
+npx @transcodely/sdk upload ./talk.mp4 --wait
 npx @transcodely/sdk --help
 ```
 
@@ -40,21 +42,23 @@ commands above.
 
 ## Authenticate
 
-You need an API key from the dashboard. Three ways to supply it, highest
+You need an API key from the dashboard. Several ways to supply it, highest
 priority first:
 
 ```bash
-export TRANSCODELY_API_KEY=ak_…       # wins over everything saved
-transcodely login --api-key ak_…      # saves it
+transcodely --api-key ak_… <file>     # one command only, wins over the rest
+export TRANSCODELY_API_KEY=ak_…       # wins over a saved key
+transcodely login                     # asks for the key, then saves it
 echo "$KEY" | transcodely login       # same, reading stdin
-transcodely --api-key ak_… <file>     # one command only
 ```
 
 A key passed as `--api-key` lands in your shell history and is visible in `ps`
 while the command runs. Piping it or exporting it avoids both.
 
 `transcodely login` proves the key with one authenticated read before saving
-it, so a typo fails immediately instead of on your next command.
+it, so a typo fails immediately instead of on your next command. A login
+replaces the one before it: a default app or API address saved earlier is
+removed unless you pass `--app` or `--base-url` again.
 
 Where the key is saved, in order of preference:
 
@@ -100,9 +104,9 @@ transcodely https://example.com/talk.mp4 --mp4
 | `--own-bucket ori_…` | Write outputs to your own storage origin instead of managed delivery. URL inputs only. |
 | `--hls` | Produce an HLS ladder: 1080p / 720p / 480p, H.264. |
 | `--mp4` | Produce one 1080p H.264 MP4. |
-| `--preset pst_…` | Encode with a preset, by id or slug. |
-| `--title`, `--visibility` | Metadata for the hosted video. `public`, `unlisted` or `private`. |
-| `--wait` | Stay attached until the job or video reaches a final state. |
+| `--preset pst_…` | Encode with a preset, by id or slug. Not with `--hls`, `--mp4` or `--own-bucket`. |
+| `--title`, `--visibility` | Metadata for the hosted video. Visibility is `public`, `unlisted` or `private`. Not with `--hls`, `--mp4` or `--own-bucket`. |
+| `--wait` | Stay attached until the job or video reaches a final state. If the event stream is lost, the status is polled instead. |
 | `--part-size`, `--concurrency` | Upload tuning. Defaults: 25 MiB parts, 4 at a time. |
 
 **Why `--own-bucket` is refused for a local file.** Uploaded bytes always land
@@ -118,7 +122,10 @@ encode with `--preset`.
 # Create a draft import and print its quote. Nothing is encoded or charged yet.
 transcodely import urls ./library.csv --max-spend 50
 
-# Create it and start it, capped at EUR 50.
+# Start that draft, capped at EUR 50. The first command prints this line.
+transcodely import start imp_a1b2c3d4e5f6 --max-spend 50
+
+# Or create and start in one step, without looking at the quote first.
 transcodely import urls ./library.csv --max-spend 50 --start
 ```
 
@@ -126,8 +133,9 @@ The file is one URL per line, or a CSV whose first row names its columns: `url`,
 and optionally `external_id`, `title`, `description`, `visibility` and
 `duration_seconds`. A column the CLI does not know is refused rather than
 dropped. Give each row an `external_id` to make a re-run safe: a row whose id an
-earlier item still holds (pending, running or succeeded) is skipped. Up to
-10,000 rows per import.
+earlier item still holds (pending, running or succeeded) is skipped. A draft
+holds its rows too, so after a preview use `import start` rather than running
+`import urls --start` on the same file. Up to 10,000 rows per import.
 
 ## Inspect
 
@@ -145,9 +153,10 @@ stderr, so a pipe always parses — on failure too, where the document is
 the API's own wire format: `snake_case` fields, lowercase enums.
 
 ```bash
-id=$(transcodely ./talk.mp4 --json | jq -r .id)
-transcodely videos get "$id" --json | jq -r .playback_url
+transcodely ./talk.mp4 --wait --json | jq -r .playback_url
 ```
+
+The playback link exists only once the video is ready, which is why this waits.
 
 Exit codes are the contract:
 

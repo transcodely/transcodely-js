@@ -22,6 +22,10 @@ export interface MockApiOptions {
   createdStatus?: string;
   /** Sequence of statuses a Watch stream emits, ending the stream after the last. */
   watchStatuses?: string[];
+  /** Drop the first Watch connection after its statuses, and refuse later ones. */
+  cutWatch?: boolean;
+  /** Statuses that successive Gets report, the last one repeating. */
+  getStatuses?: string[];
   /** Answer this method with a Connect error instead of a result. */
   errors?: Record<string, { status: number; code: string; message: string; errorCode?: string }>;
   /** Jobs returned by JobService/List. */
@@ -63,11 +67,18 @@ export function jobJson(status: string, extra: Record<string, unknown> = {}): Re
 }
 
 export const IMPORT_ID = "imp_a1b2c3d4e5f6";
+/** The id of every import created after the first. */
+export const SECOND_IMPORT_ID = "imp_b2c3d4e5f6g7";
 
-export function importJson(status: string, items: number, maxSpendEur?: number): Record<string, unknown> {
+export function importJson(
+  status: string,
+  items: number,
+  maxSpendEur?: number,
+  { id = IMPORT_ID, skipped = 0 }: { id?: string; skipped?: number } = {},
+): Record<string, unknown> {
   return {
     object: "import",
-    id: IMPORT_ID,
+    id,
     app_id: "app_k1l2m3n4o5",
     status,
     source: { type: "urls" },
@@ -83,7 +94,7 @@ export function importJson(status: string, items: number, maxSpendEur?: number):
       currency: "EUR",
       free_encode_seconds_applied: 0,
     },
-    counts: { pending: items },
+    counts: { pending: items, skipped },
   };
 }
 
@@ -109,8 +120,11 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
   const calls: RpcCall[] = [];
   const puts: { url: string; size: number }[] = [];
   let base = "";
-  let importItems = 0;
-  let importCap: number | undefined;
+  let importsCreated = 0;
+  const imports = new Map<string, { items: number; skipped: number; cap: number | undefined }>();
+  const heldExternalIds = new Set<string>();
+  let watches = 0;
+  let gets = 0;
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -158,13 +172,27 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
       const created = opts.createdStatus ?? "processing";
 
       // Bulk imports: the import grows with each AddItems, and its quote counts
-      // every item sent so far.
+      // every pending item. An item whose external_id an earlier item holds is
+      // skipped, and an import with nothing pending cannot be started.
       if (service === "transcodely.v1.ImportService") {
-        if (method === "Create") importItems = 0;
-        importItems += Array.isArray(parsed.items) ? parsed.items.length : 0;
-        if (method === "Create") importCap = parsed.max_spend_eur;
-        if (method === "Start" && parsed.max_spend_eur !== undefined) importCap = parsed.max_spend_eur;
-        send({ import: importJson(method === "Start" ? "running" : "draft", importItems, importCap) });
+        const id: string = method === "Create" ? (importsCreated++ === 0 ? IMPORT_ID : SECOND_IMPORT_ID) : parsed.id;
+        const imp = imports.get(id) ?? { items: 0, skipped: 0, cap: undefined };
+        imports.set(id, imp);
+        for (const item of (parsed.items ?? []) as { external_id?: string }[]) {
+          if (item.external_id && heldExternalIds.has(item.external_id)) {
+            imp.skipped++;
+            continue;
+          }
+          if (item.external_id) heldExternalIds.add(item.external_id);
+          imp.items++;
+        }
+        if (parsed.max_spend_eur !== undefined) imp.cap = parsed.max_spend_eur;
+        if (method === "Start" && imp.items === 0) {
+          res.writeHead(400, { "content-type": "application/json", "error-code": "parameter_invalid" });
+          res.end(JSON.stringify({ code: "invalid_argument", message: `Import ${id} has no pending items to import` }));
+          return;
+        }
+        send({ import: importJson(method === "Start" ? "running" : "draft", imp.items, imp.cap, { id, skipped: imp.skipped }) });
         return;
       }
 
@@ -186,6 +214,12 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
           send({ job: jobJson(created === "processing" ? "pending" : created) });
           return;
         case "Get":
+          if (opts.getStatuses) {
+            const status = opts.getStatuses[Math.min(gets++, opts.getStatuses.length - 1)]!;
+            const isJob = typeof parsed.id === "string" && parsed.id.startsWith("job_");
+            send(isJob ? { job: jobJson(status) } : { video: videoJson(status) });
+            return;
+          }
           // Both services expose Get; the request tells them apart.
           if (typeof parsed.id === "string" && parsed.id.startsWith("job_")) {
             send({ job: jobJson("completed", { progress: 100 }) });
@@ -207,13 +241,22 @@ export async function startMockApi(opts: MockApiOptions = {}): Promise<MockApi> 
         case "Watch": {
           const statuses = opts.watchStatuses ?? ["ready"];
           const isJob = typeof parsed.id === "string" && parsed.id.startsWith("job_");
-          stream(
-            statuses.map((s) =>
-              isJob
-                ? JSON.stringify({ job: jobJson(s, { progress: s === "completed" ? 100 : 40 }), event: "progress" })
-                : JSON.stringify({ video: videoJson(s), event_type: "status" }),
-            ),
+          const frames = statuses.map((s) =>
+            isJob
+              ? JSON.stringify({ job: jobJson(s, { progress: s === "completed" ? 100 : 40 }), event: "progress" })
+              : JSON.stringify({ video: videoJson(s), event_type: "status" }),
           );
+          if (opts.cutWatch) {
+            if (watches++ > 0) {
+              res.writeHead(501, { "content-type": "application/json" });
+              res.end(JSON.stringify({ code: "unimplemented", message: "no streaming here" }));
+              return;
+            }
+            res.writeHead(200, { "content-type": "application/connect+json" });
+            res.write(Buffer.concat(frames.map((f) => envelope(0, f))), () => setTimeout(() => res.destroy(), 20));
+            return;
+          }
+          stream(frames);
           return;
         }
         default:

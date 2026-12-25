@@ -1,59 +1,45 @@
 /**
  * Reading a secret from the terminal without echoing it.
  *
- * readline writes every keystroke back to its `output`; swapping that writer
- * for one that drops everything while the answer is pending is the standard way
- * to mute it. `_writeToOutput` is an undocumented Node internal, though, so the
- * assignment is guarded: if a future Node renames or removes it the write would
- * land on nothing and the key would echo into the terminal and the scrollback —
- * silently, with every test still green. A secret's only safe failure is a
- * visible refusal, so that is what happens instead.
- *
- * The readline interface is injected so the guard and the muting wiring can be
- * tested. What still has no test is real readline's behaviour: that needs a pty.
+ * In terminal mode readline reads the keys itself (the terminal's own echo is
+ * off) and writes what it wants shown to its `output`. So readline gets an
+ * output of our own that passes text on to the real one until the prompt is
+ * on screen and drops everything after that. Only the documented `output`
+ * option is involved, never a Node internal.
  */
 
 import { createInterface } from "node:readline/promises";
+import { Writable, type Readable } from "node:stream";
 
-export interface SecretReadline {
-  question(prompt: string): Promise<string>;
-  close(): void;
-  _writeToOutput?: (text: string) => void;
-  output: { write(text: string): unknown };
+export interface PromptStreams {
+  input: Readable;
+  output: Writable;
 }
-
-export type ReadlineFactory = () => SecretReadline;
-
-const defaultFactory: ReadlineFactory = () =>
-  createInterface({
-    input: process.stdin,
-    output: process.stderr,
-    terminal: true,
-  }) as unknown as SecretReadline;
 
 export async function promptSecret(
   prompt: string,
-  factory: ReadlineFactory = defaultFactory,
-  onClose: () => void = () => process.stderr.write("\n"),
+  { input, output }: PromptStreams = { input: process.stdin, output: process.stderr },
 ): Promise<string> {
-  const rl = factory();
-  if (typeof rl._writeToOutput !== "function") {
-    rl.close();
-    throw new Error(
-      "this Node build cannot mute the terminal echo, so the key would be printed as you type it — " +
-        "pass --api-key, or pipe the key on stdin instead",
-    );
-  }
   let muted = false;
-  rl._writeToOutput = (text: string) => {
-    if (!muted) rl.output.write(text);
-  };
-  const answer = rl.question(prompt);
-  muted = true;
+  const screen = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      if (!muted) output.write(chunk);
+      done();
+    },
+  });
+  const rl = createInterface({ input, output: screen, terminal: true, historySize: 0 });
+  // Ctrl-C, Ctrl-D and the end of the input close the interface, and Node
+  // leaves the question pending when that happens.
+  const closed = new Promise<never>((_resolve, reject) => {
+    rl.once("close", () => reject(new Error("no API key was entered")));
+  });
   try {
-    return await answer;
+    // The prompt is written inside this call, before any key is read.
+    const answer = rl.question(prompt);
+    muted = true;
+    return await Promise.race([answer, closed]);
   } finally {
     rl.close();
-    onClose();
+    output.write("\n");
   }
 }

@@ -1,10 +1,15 @@
 /**
  * `transcodely import urls <file.csv> --max-spend <eur> [--start]`
+ * `transcodely import start <import_id> --max-spend <eur>`
  *
  * Reads a CSV of source URLs, creates a bulk import (ImportService.Create,
  * then AddItems for every further 1,000 rows), prints the quote the API
  * returns, and with `--start` starts it under the same spend cap. Without
  * `--start` the import stays a draft: nothing is fetched, encoded or charged.
+ *
+ * `import start` starts that draft. Running `import urls --start` on the same
+ * file instead would create a second import, whose rows are skipped when the
+ * draft already holds their `external_id`.
  *
  * The file is either one URL per line, or a CSV whose first row names its
  * columns: `url` (required) plus any of `external_id`, `title`,
@@ -17,10 +22,11 @@ import { parseArgs } from "node:util";
 
 import type { Import, ImportSourceType } from "@transcodely/sdk";
 
-import { openSession, type Ctx } from "../context.js";
+import { openSession, type Ctx, type Session } from "../context.js";
 import { EXIT_OK, UsageError } from "../errors.js";
 import { META_OPTIONS, meta } from "../meta.js";
 import { fields, printer, wire } from "../output.js";
+import { COMMAND } from "../version.js";
 
 const OPTIONS = {
   "max-spend": { type: "string" },
@@ -70,15 +76,81 @@ export async function importCommand(ctx: Ctx, argv: string[]): Promise<number> {
   const asked = meta(ctx, flags);
   if (asked !== undefined) return asked;
 
-  const [sub, file, ...extra] = parsed.positionals;
-  if (sub !== "urls") {
-    throw new UsageError(
-      sub ? `unknown import subcommand "${sub}" — try urls` : "import needs a subcommand: urls <file.csv>",
+  const [sub, target, ...extra] = parsed.positionals;
+  if (sub === "urls") return await importUrls(ctx, flags, target, extra);
+  if (sub === "start") return await importStart(ctx, flags, target, extra);
+  throw new UsageError(
+    sub
+      ? `unknown import subcommand "${sub}" — try urls or start`
+      : "import needs a subcommand: urls <file.csv> or start <import_id>",
+  );
+}
+
+interface Flags {
+  "max-spend"?: string | undefined;
+  start?: boolean | undefined;
+  json?: boolean | undefined;
+  app?: string | undefined;
+  "api-key"?: string | undefined;
+  "base-url"?: string | undefined;
+}
+
+async function openImports(ctx: Ctx, flags: Flags): Promise<Session> {
+  const session = await openSession(ctx, {
+    ...(flags["api-key"] !== undefined ? { apiKey: flags["api-key"] } : {}),
+    ...(flags.app !== undefined ? { app: flags.app } : {}),
+    ...(flags["base-url"] !== undefined ? { baseUrl: flags["base-url"] } : {}),
+  });
+  // Typed as always present, but undefined on an installed SDK that predates
+  // imports (see SOURCE_TYPE_URLS).
+  if ((session.client as { imports?: unknown }).imports === undefined) {
+    throw new Error(
+      "this @transcodely/sdk has no imports API; reinstall the CLI to pick up a newer SDK",
     );
   }
+  return session;
+}
+
+/** The command that starts an existing draft, as the user would type it. */
+function startCommand(id: string, maxSpendEur: number): string {
+  return `${COMMAND} import start ${id} --max-spend ${String(maxSpendEur)}`;
+}
+
+async function importStart(
+  ctx: Ctx,
+  flags: Flags,
+  id: string | undefined,
+  extra: string[],
+): Promise<number> {
+  if (!id) throw new UsageError("import start needs an import id (imp_…)");
+  if (!id.startsWith("imp_")) {
+    throw new UsageError(`import start wants an import id starting with "imp_", got "${id}"`);
+  }
+  if (extra.length > 0) throw new UsageError("one import at a time");
+  const maxSpendEur = spendCap(flags["max-spend"], "import start");
+
+  const out = printer(ctx, flags.json ?? false);
+  const session = await openImports(ctx, flags);
+  const imp = await session.client.imports.start({
+    ...(session.appId !== undefined ? { appId: session.appId } : {}),
+    id,
+    maxSpendEur,
+  });
+  out.line(describeImport(imp));
+  out.line(`Started: ${imp.id} is ${statusName(imp)}.`);
+  out.result({ import: wire(imp) });
+  return EXIT_OK;
+}
+
+async function importUrls(
+  ctx: Ctx,
+  flags: Flags,
+  file: string | undefined,
+  extra: string[],
+): Promise<number> {
   if (!file) throw new UsageError("import urls needs a CSV file of source URLs");
   if (extra.length > 0) throw new UsageError("one CSV file at a time");
-  const maxSpendEur = spendCap(flags["max-spend"]);
+  const maxSpendEur = spendCap(flags["max-spend"], "import urls");
 
   let text: string;
   try {
@@ -93,19 +165,8 @@ export async function importCommand(ctx: Ctx, argv: string[]): Promise<number> {
   }
 
   const out = printer(ctx, flags.json ?? false);
-  const session = await openSession(ctx, {
-    ...(flags["api-key"] !== undefined ? { apiKey: flags["api-key"] } : {}),
-    ...(flags.app !== undefined ? { app: flags.app } : {}),
-    ...(flags["base-url"] !== undefined ? { baseUrl: flags["base-url"] } : {}),
-  });
+  const session = await openImports(ctx, flags);
   const appId = session.appId !== undefined ? { appId: session.appId } : {};
-  // Typed as always present, but undefined on an installed SDK that predates
-  // imports (see SOURCE_TYPE_URLS).
-  if ((session.client as { imports?: unknown }).imports === undefined) {
-    throw new Error(
-      "this @transcodely/sdk has no imports API; reinstall the CLI to pick up a newer SDK",
-    );
-  }
 
   let imp = await session.client.imports.create({
     ...appId,
@@ -124,26 +185,48 @@ export async function importCommand(ctx: Ctx, argv: string[]): Promise<number> {
       ctx.stderr(
         `transcodely: adding items ${String(i + 1)}-${String(Math.min(i + BATCH, rows.length))} failed; ` +
           `draft import ${imp.id} holds the first ${String(i)} of ${String(rows.length)} items and nothing ` +
-          "was started. Running the command again creates a new import.\n",
+          "was started. Running the command again creates a new import, which skips any row whose external_id " +
+          `this draft holds. Start the draft with: ${startCommand(imp.id, maxSpendEur)}\n`,
       );
       throw err;
     }
   }
 
   out.line(describeImport(imp));
+  // Rows an earlier item already holds. Undefined counts read as "none known".
+  const skipped = imp.counts?.skipped ?? 0;
+  const nothingPending = skipped > 0 && imp.counts?.pending === 0;
+  const heldElsewhere =
+    "an earlier import already holds every row's external_id, so this one has nothing to import. " +
+    `If that import is a draft, start it with: ${startCommand("<import_id>", maxSpendEur)}`;
   if (flags.start) {
-    imp = await session.client.imports.start({ ...appId, id: imp.id, maxSpendEur });
+    try {
+      imp = await session.client.imports.start({ ...appId, id: imp.id, maxSpendEur });
+    } catch (err) {
+      // In --json mode too, for the same reason as above.
+      ctx.stderr(
+        nothingPending
+          ? `transcodely: ${heldElsewhere}\n`
+          : `transcodely: starting ${imp.id} failed. It is saved, so do not create it again; ` +
+              `retry with: ${startCommand(imp.id, maxSpendEur)}\n`,
+      );
+      throw err;
+    }
     out.line(`Started: ${imp.id} is ${statusName(imp)}.`);
+  } else if (nothingPending) {
+    out.line(`Draft only: ${heldElsewhere}`);
   } else {
-    out.line("Draft only: nothing is fetched or encoded until it is started. Run with --start to start it.");
+    out.line(
+      `Draft only: nothing is fetched or encoded until it is started. Start it with: ${startCommand(imp.id, maxSpendEur)}`,
+    );
   }
   out.result({ import: wire(imp) });
   return EXIT_OK;
 }
 
-function spendCap(raw: string | undefined): number {
+function spendCap(raw: string | undefined, command: string): number {
   if (raw === undefined) {
-    throw new UsageError("import urls needs --max-spend <eur>: the most the import may spend");
+    throw new UsageError(`${command} needs --max-spend <eur>: the most the import may spend`);
   }
   const n = Number(raw);
   if (raw.trim() === "" || !Number.isFinite(n) || n <= 0 || n > MAX_SPEND_EUR) {
@@ -154,11 +237,13 @@ function spendCap(raw: string | undefined): number {
 
 function describeImport(imp: Import): string {
   const q = imp.quote;
+  const skipped = imp.counts?.skipped ?? 0;
   const eur = (n: number | undefined) => (n === undefined ? undefined : `EUR ${n.toFixed(2)}`);
   return [
     `Import ${imp.id} (${statusName(imp)})`,
     fields([
       ["items", q ? String(q.itemCount) : undefined],
+      ["skipped", skipped > 0 ? `${String(skipped)} already held by an earlier item` : undefined],
       ["known minutes", q ? (q.knownDurationSeconds / 60).toFixed(1) : undefined],
       ["unknown length", q && q.unknownDurationItems > 0 ? `${String(q.unknownDurationItems)} items, not in the estimate` : undefined],
       ["est. encode", eur(q?.estimatedEncodeEur)],

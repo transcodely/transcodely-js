@@ -56,17 +56,26 @@ export async function loginCommand(ctx: Ctx, argv: string[]): Promise<number> {
   // surfaced by the caller as an API error, exit 1.
   await client.jobs.list({ pagination: { limit: 1 } });
 
-  const existing = await ctx.store.read();
+  // A login replaces the saved record. A key belongs to one app and was just
+  // checked against `effectiveBaseUrl`, so an app or address left over from an
+  // earlier login would send the next command somewhere this key was not
+  // checked.
+  const previous = await ctx.store.read();
   await ctx.store.write({
-    ...existing,
     apiKey,
     ...(flags.app !== undefined ? { appId: flags.app } : {}),
     ...(baseUrl !== undefined ? { baseUrl } : {}),
   });
 
-  out.result({ saved: true, store: ctx.store.label, app_id: flags.app ?? existing.appId ?? null });
+  out.result({ saved: true, store: ctx.store.label, app_id: flags.app ?? null });
   out.line(`Saved. The key lives in ${ctx.store.label}.`);
   if (flags.app) out.line(`Default app: ${flags.app}`);
+  if (previous.appId !== undefined && flags.app === undefined) {
+    out.note(`The default app saved before (${previous.appId}) was removed. Pass --app to save one.`);
+  }
+  if (previous.baseUrl !== undefined && baseUrl === undefined) {
+    out.note(`The API address saved before (${previous.baseUrl}) was removed. Pass --base-url to save one.`);
+  }
   return EXIT_OK;
 }
 

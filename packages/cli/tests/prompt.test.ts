@@ -1,80 +1,70 @@
+import { PassThrough } from "node:stream";
+
 import { describe, expect, it } from "vitest";
 
-import { promptSecret, type SecretReadline } from "../src/prompt.js";
+import { promptSecret } from "../src/prompt.js";
 
 /**
- * A stand-in for readline that behaves the way readline does: it echoes every
- * keystroke through `_writeToOutput` while the question is pending. That is
- * enough to prove the muting is wired and armed before the answer resolves.
- * Real readline's own behaviour still needs a pty and is not covered here.
+ * These run Node's real `readline/promises` over in-memory streams, in
+ * terminal mode, so what reaches `output` is what a terminal would be sent.
+ * A stand-in for readline cannot test this: it proves only that the prompt
+ * agrees with the stand-in.
  */
-function fakeReadline(
-  typed: string,
-  opts: { supportsMuting?: boolean } = {},
-): { rl: SecretReadline; written: string[]; closed: () => number } {
-  const written: string[] = [];
-  let closes = 0;
-  const rl: SecretReadline = {
-    output: {
-      write(text: string) {
-        written.push(text);
-        return true;
-      },
-    },
-    close() {
-      closes++;
-    },
-    question(prompt: string) {
-      // Modelled on real readline: the prompt is echoed synchronously inside
-      // question(), and the keystrokes arrive later, as the user types. That
-      // ordering is exactly what the muting relies on.
-      rl._writeToOutput?.(prompt);
-      return new Promise<string>((resolve) => {
-        setTimeout(() => {
-          for (const char of typed) rl._writeToOutput?.(char);
-          resolve(typed);
-        }, 0);
-      });
-    },
-  };
-  if (opts.supportsMuting !== false) rl._writeToOutput = () => undefined;
-  return { rl, written, closed: () => closes };
+function terminal(): { input: PassThrough; output: PassThrough; shown: () => string } {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let shown = "";
+  output.setEncoding("utf8");
+  output.on("data", (text: string) => (shown += text));
+  return { input, output, shown: () => shown };
 }
 
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
 describe("promptSecret", () => {
-  it("returns the answer and never echoes the typed characters", async () => {
-    const { rl, written, closed } = fakeReadline("ak_secret_key");
-    const answer = await promptSecret("API key: ", () => rl, () => undefined);
-    expect(answer).toBe("ak_secret_key");
-    // The prompt is written; not one character of the key is.
-    expect(written.join("")).toBe("API key: ");
-    expect(closed()).toBe(1);
+  it("shows the prompt, returns the answer and never echoes the typed characters", async () => {
+    const { input, output, shown } = terminal();
+    const answer = promptSecret("API key: ", { input, output });
+    await settle();
+    const prompted = shown();
+    expect(prompted).toContain("API key: ");
+    for (const char of "ak_secret_key") {
+      input.write(char);
+      await settle();
+    }
+    input.write("\r");
+    expect(await answer).toBe("ak_secret_key");
+    await settle();
+    // After the prompt, nothing but the line break that ends it: not a
+    // character of the key, and no cursor movement that gives its length away.
+    expect(shown()).toBe(`${prompted}\n`);
   });
 
-  it("refuses rather than echoing when the Node internal it relies on is gone", async () => {
-    // If `_writeToOutput` ever disappears, assigning it becomes an inert
-    // property write and the key would be printed as it is typed — silently.
-    // A visible refusal is the only safe failure for a secret.
-    const { rl, closed } = fakeReadline("ak_secret_key", { supportsMuting: false });
-    await expect(promptSecret("API key: ", () => rl, () => undefined)).rejects.toThrow(
-      /cannot mute the terminal echo/,
-    );
-    expect(closed()).toBe(1);
+  it("honours backspace and a pasted key without echoing either", async () => {
+    const { input, output, shown } = terminal();
+    const answer = promptSecret("API key: ", { input, output });
+    input.write("ak_pastedX");
+    input.write("\x7f");
+    input.write("\r");
+    expect(await answer).toBe("ak_pasted");
+    await settle();
+    expect(shown()).not.toContain("pasted");
   });
 
-  it("closes the interface even when the question rejects", async () => {
-    let closes = 0;
-    const rl: SecretReadline = {
-      output: { write: () => true },
-      close: () => {
-        closes++;
-      },
-      _writeToOutput: () => undefined,
-      question: () => Promise.reject(new Error("stdin closed")),
-    };
-    await expect(promptSecret("API key: ", () => rl, () => undefined)).rejects.toThrow(
-      "stdin closed",
-    );
-    expect(closes).toBe(1);
+  it.each([
+    ["Ctrl-C", "\x03"],
+    ["Ctrl-D", "\x04"],
+  ])("rejects on %s instead of waiting forever", async (_name, key) => {
+    const { input, output } = terminal();
+    const answer = promptSecret("API key: ", { input, output });
+    input.write(key);
+    await expect(answer).rejects.toThrow("no API key was entered");
+  });
+
+  it("rejects when the input ends before an answer", async () => {
+    const { input, output } = terminal();
+    const answer = promptSecret("API key: ", { input, output });
+    input.end();
+    await expect(answer).rejects.toThrow("no API key was entered");
   });
 });
