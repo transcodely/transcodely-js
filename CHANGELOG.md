@@ -4,6 +4,13 @@ All notable changes to the Transcodely JavaScript / TypeScript SDK will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Breaking changes are allowed on minor bumps until 1.0.0.
 
+## [0.3.35](https://github.com/transcodely/transcodely-js/compare/v0.3.34...v0.3.35) (2027-01-01)
+
+
+### Features
+
+* add videos.getMultipartUpload to resume multipart uploads ([#139](https://github.com/transcodely/transcodely-js/issues/139)) ([c76bc09](https://github.com/transcodely/transcodely-js/commit/c76bc0927711d04278cf573ffa78351bb553b2db))
+
 ## [0.3.34](https://github.com/transcodely/transcodely-js/compare/v0.3.33...v0.3.34) (2026-12-25)
 
 
