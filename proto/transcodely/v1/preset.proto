@@ -179,31 +179,39 @@ message VideoSettings {
 }
 
 // Full audio encoding settings.
+//
+// Not applied to jobs yet. Whatever these say, an output's audio is AAC (Opus
+// in WebM), stereo, 128 kbps. Creating or updating a preset with codec mp3 or
+// flac, a sample_rate, channels other than 2, or normalize may be refused. A
+// different bitrate_kbps, and Opus outside WebM, are accepted but have no
+// effect. To leave the audio out, set disable_audio on the preset.
 message AudioSettings {
-  // Audio codec to use.
+  // Audio codec: aac or opus. mp3 and flac are not applied; see AudioSettings.
   AudioCodec codec = 1 [
     (buf.validate.field).enum.defined_only = true
   ];
 
-  // Target bitrate in kbps (32-512).
+  // Target bitrate in kbps (32-512). Not applied yet; see AudioSettings.
   int32 bitrate_kbps = 2 [
     (buf.validate.field).int32.gte = 32,
     (buf.validate.field).int32.lte = 512
   ];
 
-  // Sample rate in Hz (0 = keep original, common: 44100, 48000).
+  // Sample rate in Hz (0 = keep original, common: 44100, 48000). Not
+  // applied yet; see AudioSettings.
   optional int32 sample_rate = 3 [
     (buf.validate.field).int32.gte = 0,
     (buf.validate.field).int32.lte = 192000
   ];
 
-  // Number of audio channels (0 = keep original, max 8).
+  // Number of audio channels (0 = unset). Outputs are always
+  // stereo; see AudioSettings.
   optional int32 channels = 4 [
     (buf.validate.field).int32.gte = 0,
     (buf.validate.field).int32.lte = 8
   ];
 
-  // Apply loudness normalization (EBU R128).
+  // Apply loudness normalization (EBU R128). Not applied yet; see AudioSettings.
   optional bool normalize = 5;
 }
 
@@ -315,6 +323,8 @@ message Preset {
 
   // Estimated cost per minute of encoded video (EUR).
   // Calculated from codec, resolution, framerate, and quality multipliers.
+  // Does not include the per-job processing fee. Assumes 30 fps when the preset
+  // sets no framerate.
   optional double estimated_cost_per_minute = 13;
 
   // Whether this is a system preset (read-only, available to all apps).
@@ -561,7 +571,8 @@ message UpdatePresetRequest {
   optional QualityTier quality_tier = 12;
 
   // New multi-variant ABR configuration (max 20 variants).
-  // Set to replace all variants. Send empty array to clear variants.
+  // Set to replace all variants. An empty array leaves them unchanged; switching
+  // delivery_format to progressive removes them.
   // Only valid when delivery_format is hls, dash, or cmaf.
   repeated PresetVariant variants = 15 [
     (buf.validate.field).repeated.max_items = 20

@@ -1246,7 +1246,9 @@ message Job {
   // Non-optional so EmitUnpopulated emits as null when not set.
   ExecutionTiming execution = 24;
 
-  // Thumbnail generation specifications (echoed from request).
+  // Thumbnail generation specifications: the ones in the request or, when it
+  // sent none, any added automatically for a hosted video (its poster and
+  // hover previews).
   repeated ThumbnailSpec thumbnails = 25;
 
   // Generated thumbnail artifacts (populated after the job completes). Each

@@ -133,7 +133,7 @@ import { UploadAbortedError, UploadAlreadyCreatedError, UploadError } from "@tra
 
 Need finer control? The individual RPCs are still there on `client.videos`
 (`createUpload`, `createMultipartUpload`, `getUploadPartUrls`,
-`completeMultipartUpload`, `abortMultipartUpload`).
+`getMultipartUpload`, `completeMultipartUpload`, `abortMultipartUpload`).
 
 ## Command line
 
