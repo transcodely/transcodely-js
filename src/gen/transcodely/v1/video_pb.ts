@@ -1828,7 +1828,8 @@ export class CompleteUploadRequest extends Message<CompleteUploadRequest> {
 export class CompleteUploadResponse extends Message<CompleteUploadResponse> {
   /**
    * The video: status "processing" (or "error", when its transcode could not
-   * be started), or "uploaded" when the upload was created with processing
+   * be started; "processing" without a job_id means no transcode job is
+   * linked to it yet), or "uploaded" when the upload was created with processing
    * "none". A repeat of a completion that already succeeded returns the video
    * as it is now (possibly already "ready").
    *
@@ -3091,6 +3092,181 @@ export class GetUploadPartUrlsResponse extends Message<GetUploadPartUrlsResponse
 }
 
 /**
+ * Request to read an open multipart upload.
+ *
+ * @generated from message transcodely.v1.GetMultipartUploadRequest
+ */
+export class GetMultipartUploadRequest extends Message<GetMultipartUploadRequest> {
+  /**
+   * Video ID returned from CreateMultipartUpload.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * S3 multipart upload ID from CreateMultipartUpload. Optional: a client that
+   * lost it reads it from the response. When sent, it must be this video's.
+   *
+   * @generated from field: optional string upload_id = 2;
+   */
+  uploadId?: string;
+
+  constructor(data?: PartialMessage<GetMultipartUploadRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetMultipartUploadRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "upload_id", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetMultipartUploadRequest {
+    return new GetMultipartUploadRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetMultipartUploadRequest {
+    return new GetMultipartUploadRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetMultipartUploadRequest {
+    return new GetMultipartUploadRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetMultipartUploadRequest | PlainMessage<GetMultipartUploadRequest> | undefined, b: GetMultipartUploadRequest | PlainMessage<GetMultipartUploadRequest> | undefined): boolean {
+    return proto3.util.equals(GetMultipartUploadRequest, a, b);
+  }
+}
+
+/**
+ * An open multipart upload and what of it has arrived.
+ *
+ * @generated from message transcodely.v1.GetMultipartUploadResponse
+ */
+export class GetMultipartUploadResponse extends Message<GetMultipartUploadResponse> {
+  /**
+   * S3 multipart upload ID, for GetUploadPartUrls and CompleteMultipartUpload.
+   *
+   * @generated from field: string upload_id = 1;
+   */
+  uploadId = "";
+
+  /**
+   * Number of parts declared at CreateMultipartUpload.
+   *
+   * @generated from field: int32 total_parts = 2;
+   */
+  totalParts = 0;
+
+  /**
+   * Size of the whole file declared at CreateMultipartUpload, in bytes. 0 when
+   * it was not recorded.
+   *
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes = protoInt64.zero;
+
+  /**
+   * Parts the bucket holds, ascending by part number. A part being uploaded
+   * right now is not listed until it is whole.
+   *
+   * @generated from field: repeated transcodely.v1.UploadedPart uploaded_parts = 4;
+   */
+  uploadedParts: UploadedPart[] = [];
+
+  constructor(data?: PartialMessage<GetMultipartUploadResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.GetMultipartUploadResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "upload_id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "total_parts", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 3, name: "size_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 4, name: "uploaded_parts", kind: "message", T: UploadedPart, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetMultipartUploadResponse {
+    return new GetMultipartUploadResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetMultipartUploadResponse {
+    return new GetMultipartUploadResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetMultipartUploadResponse {
+    return new GetMultipartUploadResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetMultipartUploadResponse | PlainMessage<GetMultipartUploadResponse> | undefined, b: GetMultipartUploadResponse | PlainMessage<GetMultipartUploadResponse> | undefined): boolean {
+    return proto3.util.equals(GetMultipartUploadResponse, a, b);
+  }
+}
+
+/**
+ * A part the storage bucket already holds.
+ *
+ * @generated from message transcodely.v1.UploadedPart
+ */
+export class UploadedPart extends Message<UploadedPart> {
+  /**
+   * Part number (1-based).
+   *
+   * @generated from field: int32 part_number = 1;
+   */
+  partNumber = 0;
+
+  /**
+   * The part's ETag, quotes included. Pass it unchanged to
+   * CompleteMultipartUpload.
+   *
+   * @generated from field: string etag = 2;
+   */
+  etag = "";
+
+  /**
+   * Size of the part in bytes.
+   *
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes = protoInt64.zero;
+
+  constructor(data?: PartialMessage<UploadedPart>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "transcodely.v1.UploadedPart";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "part_number", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 2, name: "etag", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "size_bytes", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): UploadedPart {
+    return new UploadedPart().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): UploadedPart {
+    return new UploadedPart().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): UploadedPart {
+    return new UploadedPart().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: UploadedPart | PlainMessage<UploadedPart> | undefined, b: UploadedPart | PlainMessage<UploadedPart> | undefined): boolean {
+    return proto3.util.equals(UploadedPart, a, b);
+  }
+}
+
+/**
  * Request to complete a multipart upload with ETags from all parts.
  *
  * @generated from message transcodely.v1.CompleteMultipartUploadRequest
@@ -3155,7 +3331,8 @@ export class CompleteMultipartUploadRequest extends Message<CompleteMultipartUpl
 export class CompleteMultipartUploadResponse extends Message<CompleteMultipartUploadResponse> {
   /**
    * The video: status "processing" (or "error", when its transcode could not
-   * be started), or "uploaded" when the upload was created with processing
+   * be started; "processing" without a job_id means no transcode job is
+   * linked to it yet), or "uploaded" when the upload was created with processing
    * "none". A repeat of a completion that already succeeded returns the video
    * as it is now (possibly already "ready").
    *

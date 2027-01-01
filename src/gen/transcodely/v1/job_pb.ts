@@ -2798,7 +2798,9 @@ export class Job extends Message<Job> {
   execution?: ExecutionTiming;
 
   /**
-   * Thumbnail generation specifications (echoed from request).
+   * Thumbnail generation specifications: the ones in the request or, when it
+   * sent none, any added automatically for a hosted video (its poster and
+   * hover previews).
    *
    * @generated from field: repeated transcodely.v1.ThumbnailSpec thumbnails = 25;
    */

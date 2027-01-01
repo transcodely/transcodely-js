@@ -437,6 +437,10 @@ export class IngestRuleAction extends Message<IngestRuleAction> {
    * key's last segment without its extension) and {input_dir} (everything
    * before the last segment), so outputs can mirror the source layout.
    *
+   * Do not write outputs where the rule's own filters match them in the bucket
+   * it watches: each output would start another billed job. Such a rule may be
+   * refused. Write outside filters.prefix, or to another bucket.
+   *
    * @generated from field: optional string output_path_template = 4;
    */
   outputPathTemplate?: string;
@@ -586,6 +590,8 @@ export class StorageEvent extends Message<StorageEvent> {
    * object Transcodely writes under the origin's base path to validate it,
    * `.transcodely-validation` or an older timestamped
    * `.transcodely-validation-<ts>`, never ingested whatever the filters),
+   * "own_output" (the object was written by a job this rule created, so
+   * ingesting it would make the rule trigger itself),
    * or the API error code that refused the job.
    *
    * @generated from field: string reason = 11;

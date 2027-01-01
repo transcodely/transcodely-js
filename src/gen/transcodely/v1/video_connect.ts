@@ -6,7 +6,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AbortMultipartUploadRequest, AbortMultipartUploadResponse, CompleteMultipartUploadRequest, CompleteMultipartUploadResponse, CompleteTextTrackUploadResponse, CompleteUploadRequest, CompleteUploadResponse, CreateFromUrlRequest, CreateFromUrlResponse, CreateMultipartUploadRequest, CreateMultipartUploadResponse, CreateTextTrackResponse, CreateUploadRequest, CreateUploadResponse, DeleteCaptionStyleRequest, DeleteCaptionStyleResponse, DeleteTextTrackResponse, DeleteVideoRequest, DeleteVideoResponse, GenerateHighlightsRequest, GenerateHighlightsResponse, GenerateInsightsRequest, GenerateInsightsResponse, GetFreeTrialRequest, GetFreeTrialResponse, GetPlaybackSeriesRequest, GetPlaybackSeriesResponse, GetSeoMarkupRequest, GetSeoMarkupResponse, GetSourceDownloadUrlRequest, GetSourceDownloadUrlResponse, GetStatsRequest, GetStatsResponse, GetUploadPartUrlsRequest, GetUploadPartUrlsResponse, GetUsageRequest, GetUsageResponse, GetVideoRequest, GetVideoResponse, ListTopVideosRequest, ListTopVideosResponse, ListVideosRequest, ListVideosResponse, RestyleCaptionsRequest, RestyleCaptionsResponse, SetDefaultCaptionStyleRequest, SetDefaultCaptionStyleResponse, TranslateCaptionsRequest, TranslateCaptionsResponse, UpdateVideoRequest, UpdateVideoResponse, WatchVideoRequest, WatchVideoResponse } from "./video_pb.js";
+import { AbortMultipartUploadRequest, AbortMultipartUploadResponse, CompleteMultipartUploadRequest, CompleteMultipartUploadResponse, CompleteTextTrackUploadResponse, CompleteUploadRequest, CompleteUploadResponse, CreateFromUrlRequest, CreateFromUrlResponse, CreateMultipartUploadRequest, CreateMultipartUploadResponse, CreateTextTrackResponse, CreateUploadRequest, CreateUploadResponse, DeleteCaptionStyleRequest, DeleteCaptionStyleResponse, DeleteTextTrackResponse, DeleteVideoRequest, DeleteVideoResponse, GenerateHighlightsRequest, GenerateHighlightsResponse, GenerateInsightsRequest, GenerateInsightsResponse, GetFreeTrialRequest, GetFreeTrialResponse, GetMultipartUploadRequest, GetMultipartUploadResponse, GetPlaybackSeriesRequest, GetPlaybackSeriesResponse, GetSeoMarkupRequest, GetSeoMarkupResponse, GetSourceDownloadUrlRequest, GetSourceDownloadUrlResponse, GetStatsRequest, GetStatsResponse, GetUploadPartUrlsRequest, GetUploadPartUrlsResponse, GetUsageRequest, GetUsageResponse, GetVideoRequest, GetVideoResponse, ListTopVideosRequest, ListTopVideosResponse, ListVideosRequest, ListVideosResponse, RestyleCaptionsRequest, RestyleCaptionsResponse, SetDefaultCaptionStyleRequest, SetDefaultCaptionStyleResponse, TranslateCaptionsRequest, TranslateCaptionsResponse, UpdateVideoRequest, UpdateVideoResponse, WatchVideoRequest, WatchVideoResponse } from "./video_pb.js";
 import { MethodKind } from "@bufbuild/protobuf";
 import { CompleteTextTrackUploadRequest, CreateTextTrackRequest, DeleteTextTrackRequest } from "./video_text_track_pb.js";
 import { CreatePlaybackTokenRequest, CreatePlaybackTokenResponse } from "./playback_pb.js";
@@ -94,6 +94,21 @@ export const VideoService = {
       name: "GetUploadPartUrls",
       I: GetUploadPartUrlsRequest,
       O: GetUploadPartUrlsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Get an open multipart upload with the parts the storage bucket already
+     * holds, so a client that lost its state (a reloaded page, a restarted
+     * process) can upload only what is missing and then complete. Read-only.
+     * An upload that is not open (completed, aborted or expired) answers
+     * multipart_upload_not_found.
+     *
+     * @generated from rpc transcodely.v1.VideoService.GetMultipartUpload
+     */
+    getMultipartUpload: {
+      name: "GetMultipartUpload",
+      I: GetMultipartUploadRequest,
+      O: GetMultipartUploadResponse,
       kind: MethodKind.Unary,
     },
     /**

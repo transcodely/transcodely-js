@@ -49,6 +49,13 @@ service VideoService {
   // multipart upload. Use this to fetch URLs in batches or refresh expired ones.
   rpc GetUploadPartUrls(GetUploadPartUrlsRequest) returns (GetUploadPartUrlsResponse);
 
+  // Get an open multipart upload with the parts the storage bucket already
+  // holds, so a client that lost its state (a reloaded page, a restarted
+  // process) can upload only what is missing and then complete. Read-only.
+  // An upload that is not open (completed, aborted or expired) answers
+  // multipart_upload_not_found.
+  rpc GetMultipartUpload(GetMultipartUploadRequest) returns (GetMultipartUploadResponse);
+
   // Complete a multipart upload by providing ETags from all uploaded parts.
   // Assembles the parts in S3, then triggers processing (probe + transcode),
   // unless the upload was created with processing "none" (see CompleteUpload).
@@ -1238,7 +1245,8 @@ message CompleteUploadRequest {
 // Response from completing an upload.
 message CompleteUploadResponse {
   // The video: status "processing" (or "error", when its transcode could not
-  // be started), or "uploaded" when the upload was created with processing
+  // be started; "processing" without a job_id means no transcode job is
+  // linked to it yet), or "uploaded" when the upload was created with processing
   // "none". A repeat of a completion that already succeeded returns the video
   // as it is now (possibly already "ready").
   Video video = 1;
@@ -1854,6 +1862,51 @@ message GetUploadPartUrlsResponse {
   google.protobuf.Timestamp urls_expire_at = 2;
 }
 
+// Request to read an open multipart upload.
+message GetMultipartUploadRequest {
+  // Video ID returned from CreateMultipartUpload.
+  string id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {min_len: 1, max_len: 32, pattern: "^vid_[a-zA-Z0-9_-]+$"}
+  ];
+
+  // S3 multipart upload ID from CreateMultipartUpload. Optional: a client that
+  // lost it reads it from the response. When sent, it must be this video's.
+  optional string upload_id = 2 [
+    (buf.validate.field).string = {min_len: 1, max_len: 256}
+  ];
+}
+
+// An open multipart upload and what of it has arrived.
+message GetMultipartUploadResponse {
+  // S3 multipart upload ID, for GetUploadPartUrls and CompleteMultipartUpload.
+  string upload_id = 1;
+
+  // Number of parts declared at CreateMultipartUpload.
+  int32 total_parts = 2;
+
+  // Size of the whole file declared at CreateMultipartUpload, in bytes. 0 when
+  // it was not recorded.
+  int64 size_bytes = 3;
+
+  // Parts the bucket holds, ascending by part number. A part being uploaded
+  // right now is not listed until it is whole.
+  repeated UploadedPart uploaded_parts = 4;
+}
+
+// A part the storage bucket already holds.
+message UploadedPart {
+  // Part number (1-based).
+  int32 part_number = 1;
+
+  // The part's ETag, quotes included. Pass it unchanged to
+  // CompleteMultipartUpload.
+  string etag = 2;
+
+  // Size of the part in bytes.
+  int64 size_bytes = 3;
+}
+
 // Request to complete a multipart upload with ETags from all parts.
 message CompleteMultipartUploadRequest {
   // Video ID returned from CreateMultipartUpload.
@@ -1877,7 +1930,8 @@ message CompleteMultipartUploadRequest {
 // Response from completing a multipart upload.
 message CompleteMultipartUploadResponse {
   // The video: status "processing" (or "error", when its transcode could not
-  // be started), or "uploaded" when the upload was created with processing
+  // be started; "processing" without a job_id means no transcode job is
+  // linked to it yet), or "uploaded" when the upload was created with processing
   // "none". A repeat of a completion that already succeeded returns the video
   // as it is now (possibly already "ready").
   Video video = 1;

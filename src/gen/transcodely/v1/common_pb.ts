@@ -177,7 +177,9 @@ export enum Resolution {
   RESOLUTION_2160P = 5,
 
   /**
-   * 8K UHD: above 2160p
+   * 8K UHD: above 2160p. Not available for encoding yet: outputs are not resized
+   * to it, and naming it without an explicit width and height may be refused.
+   * It is still the pricing tier of custom dimensions above 2160p.
    *
    * @generated from enum value: RESOLUTION_4320P = 6;
    */
@@ -649,8 +651,9 @@ export enum DunningStage {
 
   /**
    * Day 14 — the organization is suspended: API keys refused, public playback
-   * stopped. Dashboard reads stay open and Cancel stays allowed, so a suspended
-   * customer can still see what they owe, pay it, and stop their own meter.
+   * stopped, and the dashboard refused. The exception is billing: the billing
+   * profile, statements and balance stay readable, and the payment page still
+   * opens while the payment provider can collect the unpaid charge.
    *
    * @generated from enum value: DUNNING_STAGE_SUSPENDED = 5;
    */

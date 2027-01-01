@@ -14,6 +14,7 @@ import {
   GenerateHighlightsRequest,
   GenerateInsightsRequest,
   GetFreeTrialRequest,
+  GetMultipartUploadRequest,
   GetPlaybackSeriesRequest,
   type GetPlaybackSeriesResponse,
   GetSeoMarkupRequest,
@@ -155,6 +156,21 @@ export class Videos {
       VideoService,
       VideoService.methods.getUploadPartUrls,
       new GetUploadPartUrlsRequest(req),
+      opts,
+    );
+  }
+
+  /**
+   * Get an open multipart upload with the parts the storage bucket already
+   * holds, so a client that lost its state can upload only what is missing and
+   * then complete. `uploadId` is optional; the response carries it. An upload
+   * that is not open (completed, aborted or expired) throws a `NotFoundError`.
+   */
+  getMultipartUpload(req: PartialMessage<GetMultipartUploadRequest>, opts?: CallOptions) {
+    return this.transport.unary(
+      VideoService,
+      VideoService.methods.getMultipartUpload,
+      new GetMultipartUploadRequest(req),
       opts,
     );
   }

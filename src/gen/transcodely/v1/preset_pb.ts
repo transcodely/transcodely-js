@@ -241,39 +241,47 @@ export class VideoSettings extends Message<VideoSettings> {
 /**
  * Full audio encoding settings.
  *
+ * Not applied to jobs yet. Whatever these say, an output's audio is AAC (Opus
+ * in WebM), stereo, 128 kbps. Creating or updating a preset with codec mp3 or
+ * flac, a sample_rate, channels other than 2, or normalize may be refused. A
+ * different bitrate_kbps, and Opus outside WebM, are accepted but have no
+ * effect. To leave the audio out, set disable_audio on the preset.
+ *
  * @generated from message transcodely.v1.AudioSettings
  */
 export class AudioSettings extends Message<AudioSettings> {
   /**
-   * Audio codec to use.
+   * Audio codec: aac or opus. mp3 and flac are not applied; see AudioSettings.
    *
    * @generated from field: transcodely.v1.AudioCodec codec = 1;
    */
   codec = AudioCodec.UNSPECIFIED;
 
   /**
-   * Target bitrate in kbps (32-512).
+   * Target bitrate in kbps (32-512). Not applied yet; see AudioSettings.
    *
    * @generated from field: int32 bitrate_kbps = 2;
    */
   bitrateKbps = 0;
 
   /**
-   * Sample rate in Hz (0 = keep original, common: 44100, 48000).
+   * Sample rate in Hz (0 = keep original, common: 44100, 48000). Not
+   * applied yet; see AudioSettings.
    *
    * @generated from field: optional int32 sample_rate = 3;
    */
   sampleRate?: number;
 
   /**
-   * Number of audio channels (0 = keep original, max 8).
+   * Number of audio channels (0 = unset). Outputs are always
+   * stereo; see AudioSettings.
    *
    * @generated from field: optional int32 channels = 4;
    */
   channels?: number;
 
   /**
-   * Apply loudness normalization (EBU R128).
+   * Apply loudness normalization (EBU R128). Not applied yet; see AudioSettings.
    *
    * @generated from field: optional bool normalize = 5;
    */
@@ -522,6 +530,8 @@ export class Preset extends Message<Preset> {
   /**
    * Estimated cost per minute of encoded video (EUR).
    * Calculated from codec, resolution, framerate, and quality multipliers.
+   * Does not include the per-job processing fee. Assumes 30 fps when the preset
+   * sets no framerate.
    *
    * @generated from field: optional double estimated_cost_per_minute = 13;
    */
@@ -1223,7 +1233,8 @@ export class UpdatePresetRequest extends Message<UpdatePresetRequest> {
 
   /**
    * New multi-variant ABR configuration (max 20 variants).
-   * Set to replace all variants. Send empty array to clear variants.
+   * Set to replace all variants. An empty array leaves them unchanged; switching
+   * delivery_format to progressive removes them.
    * Only valid when delivery_format is hls, dash, or cmaf.
    *
    * @generated from field: repeated transcodely.v1.PresetVariant variants = 15;

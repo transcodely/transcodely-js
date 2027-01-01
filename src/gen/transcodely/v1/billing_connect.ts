@@ -123,6 +123,10 @@ export const BillingService = {
      * Fails with reason "billing_setup_unavailable" when billing setup cannot be
      * completed right now; nothing is saved or charged in that case.
      *
+     * An organization suspended for an unpaid bill gets a session only while the
+     * payment provider can still collect that bill. After that, and for any other
+     * suspension, the call fails with reason "org_suspended" and creates nothing.
+     *
      * @generated from rpc transcodely.v1.BillingService.CreateBillingPortalSession
      */
     createBillingPortalSession: {
